@@ -551,38 +551,100 @@
       $('typeIn').placeholder = 'やることを打って Enter（この端末は音声入力に対応していません）';
       return;
     }
-    btn.addEventListener('click', () => {
-      if (listening) { rec && rec.stop(); return; }
-      rec = new SR();
-      rec.lang = 'ja-JP';
-      rec.interimResults = true;
-      rec.continuous = false;
-      rec.maxAlternatives = 1;
-      let finalText = '';
-      rec.onstart = () => { listening = true; btn.classList.add('listening'); btn.textContent = '🎤 聞いています…（もう一度押すと止まる）'; };
-      rec.onresult = (e) => {
+    // 押すと聞き始め、もう一度押すと止めて付箋にする。
+    // 途中でだまっても続けて聞く（ブラウザが勝手に止めたら、自動で聞き直す）。
+    const MAX_MS = 3 * 60 * 1000;     // 押し忘れ対策：3分で自動保存
+    let session = null;               // { text, interim, stopping, startedAt }
+    let maxTimer = null;
+    let endTimer = null;
+
+    function setBtn(on) {
+      listening = on;
+      btn.classList.toggle('listening', on);
+      btn.textContent = on ? '● 話し終わったら、ここを押して保存' : '🎤 押して話す';
+    }
+    function show() {
+      $('partial').textContent = session ? session.text + session.interim : '';
+    }
+    function dropRec() {
+      const r = rec;
+      rec = null;
+      if (r) {
+        r.onresult = r.onerror = r.onend = null;
+        try { r.abort(); } catch (e) { /* もう止まっている */ }
+      }
+    }
+    // 聞き終わり：save が true なら、聞き取った文を付箋にする
+    function endSession(save) {
+      if (!session) return;
+      const s = session;
+      session = null;
+      clearTimeout(maxTimer); clearTimeout(endTimer);
+      dropRec();
+      setBtn(false);
+      $('partial').textContent = '';
+      const t = (s.text + s.interim).trim();
+      if (save && t) create(t);
+    }
+    function listen() {
+      const r = new SR();
+      r.lang = 'ja-JP';
+      r.interimResults = true;
+      r.continuous = true;
+      r.maxAlternatives = 1;
+      r.onresult = (e) => {
+        if (!session) return;
         let interim = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
-          const r = e.results[i];
-          if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+          const x = e.results[i];
+          if (x.isFinal) session.text += x[0].transcript; else interim += x[0].transcript;
         }
-        $('partial').textContent = finalText + interim;
+        session.interim = interim;
+        show();
       };
-      rec.onerror = (e) => {
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('マイクが使えません。ブラウザでマイクを許可してください。');
-        else if (e.error === 'no-speech') toast('声が聞き取れませんでした');
-        else if (e.error !== 'aborted') toast('音声入力のエラー：' + e.error);
+      r.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          toast('マイクが使えません。設定でマイクを許可してください。');
+          endSession(false);
+        } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          toast('音声入力のエラー：' + e.error);
+        }
       };
-      rec.onend = () => {
-        listening = false;
-        btn.classList.remove('listening');
-        btn.textContent = '🎤 押して話す';
-        const t = (finalText || $('partial').textContent).trim();
-        $('partial').textContent = '';
-        if (t) create(t);
+      r.onend = () => {
+        if (!session || rec !== r) return;
+        rec = null;
+        // 押して止めた、または長すぎるときは保存して終わり
+        if (session.stopping || Date.now() - session.startedAt > MAX_MS) { endSession(true); return; }
+        // ブラウザが勝手に止めた：聞き取り途中の文を確定させて、聞き直す
+        session.text += session.interim;
+        session.interim = '';
+        try { listen(); } catch (err) { endSession(true); }
       };
-      try { rec.start(); } catch (e) { toast('音声入力を始められませんでした'); }
+      rec = r;
+      r.start();
+    }
+
+    btn.addEventListener('click', () => {
+      if (session) {
+        // 2回目：止めて保存（最後の言葉を待つが、返事がなければ打ち切る）
+        session.stopping = true;
+        btn.textContent = '保存しています…';
+        try { rec && rec.stop(); } catch (e) { /* 無視 */ }
+        clearTimeout(endTimer);
+        endTimer = setTimeout(() => endSession(true), 1500);
+        if (!rec) endSession(true);
+        return;
+      }
+      session = { text: '', interim: '', stopping: false, startedAt: Date.now() };
+      setBtn(true);
+      show();
+      maxTimer = setTimeout(() => { if (session) { session.stopping = true; endSession(true); toast('3分たったので保存しました'); } }, MAX_MS);
+      try { listen(); } catch (e) { toast('音声入力を始められませんでした'); endSession(false); }
     });
+
+    // 別のアプリに切り替えたり画面を閉じたりしたら、マイクを止める（そこまで話した分は付箋にする）
+    document.addEventListener('visibilitychange', () => { if (document.hidden) endSession(true); });
+    window.addEventListener('pagehide', () => endSession(true));
   }
 
   // ---------- ボタンなど ----------
