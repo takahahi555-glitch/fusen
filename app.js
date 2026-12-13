@@ -670,7 +670,22 @@
     setInterval(render, 60000);
   }
 
+  // ---------- PCで窓の左側が画面の外に出ているとき、見えている部分に寄せる ----------
+  // （Edgeの窓は一定より細くできないため、窓を左にはみ出させて細く見せる）
+  let lastOff = -1;
+  function fitVisible() {
+    const off = Math.max(0, Math.round(-window.screenX));
+    if (off === lastOff) return;
+    lastOff = off;
+    document.body.style.paddingLeft = off ? off + 'px' : '';
+    $('top').style.paddingLeft = off ? (off + 10) + 'px' : '';
+    $('top').style.marginLeft = off ? -off + 'px' : '';
+  }
+
   // ---------- 始める ----------
+  fitVisible();
+  setInterval(fitVisible, 500);
+  window.addEventListener('resize', fitVisible);
   wire();
   setupMic();
   setDot();
