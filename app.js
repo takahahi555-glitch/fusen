@@ -1,0 +1,682 @@
+/* 営業所の付箋 */
+(function () {
+  'use strict';
+
+  const CFG = window.FUSEN_CONFIG || {};
+  const DEMO = !CFG.apiUrl;
+  const COLORS = { blue: '青', green: '緑', amber: '黄', pink: 'ピンク', purple: '紫', teal: '青緑', coral: 'オレンジ', gray: '灰' };
+  const DEFAULT_SETTINGS = {
+    members: [],
+    cats: [{ name: '車両', color: 'blue' }, { name: '人', color: 'green' }, { name: '連絡', color: 'amber' }],
+    keepDays: 30
+  };
+  const SYNC_MS = 20000;
+
+  // ---------- 小さな道具 ----------
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const today = () => ymd(new Date());
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const md = (s) => { const p = s.split('-'); return Number(p[1]) + '/' + Number(p[2]); };
+  const fmtTime = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + pad(d.getMinutes());
+  };
+  const daysAgo = (iso) => {
+    const d = new Date(iso);
+    if (isNaN(d)) return 0;
+    const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const n = new Date(); const b = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    return Math.round((b - a) / 86400000);
+  };
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+  }
+
+  // ---------- 状態 ----------
+  let auth = load('fusen.auth', null);          // {pass, name}
+  let settings = load('fusen.settings', DEFAULT_SETTINGS);
+  let notes = load('fusen.notes', {});           // id -> note
+  let pending = load('fusen.pending', {});       // id -> note（まだ送れていないもの）
+  let view = load('fusen.view', 'all');
+  let quickId = null;
+  let quickTimer = null;
+  let editingId = null;
+  let syncing = false;
+  let lastSyncOk = true;
+
+  function persist() {
+    save('fusen.notes', notes);
+    save('fusen.pending', pending);
+    save('fusen.settings', settings);
+  }
+
+  // ---------- サーバーとのやりとり ----------
+  async function api(req) {
+    if (DEMO) return demoApi(req);
+    const res = await fetch(CFG.apiUrl, { method: 'POST', body: JSON.stringify(req), redirect: 'follow' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  // お試しモード：サーバーの代わりに、この端末の中だけで動く
+  function demoApi(req) {
+    const db = load('fusen.demo', { settings: DEFAULT_SETTINGS, notes: {} });
+    const now = new Date().toISOString();
+    const name = String(req.name || '').trim();
+    let out;
+    if (req.action === 'login') out = { ok: true, settings: db.settings };
+    else if (!name) out = { ok: false, error: 'no_name' };
+    else if (req.action === 'sync') {
+      const limit = Date.now() - db.settings.keepDays * 86400000;
+      Object.keys(db.notes).forEach((id) => {
+        const o = db.notes[id];
+        if (o.removed && o.removedAt && new Date(o.removedAt).getTime() < limit) delete db.notes[id];
+      });
+      out = { ok: true, serverTime: now, settings: db.settings,
+        notes: Object.values(db.notes).filter((o) => o.scope === 'shared' || o.owner === name) };
+    } else if (req.action === 'save') {
+      const cur = db.notes[req.note.id];
+      if (cur && cur.scope !== 'shared' && cur.owner !== name) out = { ok: false, error: 'not_yours' };
+      else {
+        const o = Object.assign({}, req.note);
+        if (o.scope !== 'shared') o.scope = 'me';
+        o.owner = !cur || (o.scope === 'me' && cur.scope === 'shared') ? name : cur.owner;
+        if (!cur) { o.createdBy = name; o.createdAt = o.createdAt || now; }
+        else { o.createdBy = cur.createdBy; o.createdAt = cur.createdAt; }
+        o.updatedAt = now; o.updatedBy = name;
+        db.notes[o.id] = o;
+        out = { ok: true, note: o };
+      }
+    } else if (req.action === 'settings') {
+      db.settings = Object.assign({}, db.settings, req.settings);
+      out = { ok: true, settings: db.settings };
+    } else out = { ok: false, error: 'unknown_action' };
+    save('fusen.demo', db);
+    return Promise.resolve(JSON.parse(JSON.stringify(out)));
+  }
+
+  function setDot() {
+    const d = $('syncDot');
+    d.className = 'dot';
+    if (DEMO) { d.classList.add('demo'); d.title = 'お試しモード（この端末だけに保存）'; return; }
+    const n = Object.keys(pending).length;
+    if (syncing || n) { d.classList.add('busy'); d.title = n ? '保存待ち ' + n + '件' : '保存中'; }
+    else if (!lastSyncOk) { d.classList.add('off'); d.title = 'つながっていません（あとで自動で保存します）'; }
+    else d.title = '保存済み';
+  }
+
+  async function flush() {
+    const ids = Object.keys(pending);
+    for (const id of ids) {
+      const n = pending[id];
+      try {
+        const r = await api({ action: 'save', pass: auth.pass, name: auth.name, note: n });
+        if (r.ok) {
+          // 送っている間に、さらに変更されていなければ確定
+          if (pending[id] === n) { delete pending[id]; notes[id] = r.note; }
+        } else if (r.error === 'bad_pass') { return logoutForBadPass(); }
+        else { delete pending[id]; toast('保存できませんでした：' + r.error); }
+        lastSyncOk = true;
+      } catch (e) {
+        lastSyncOk = false;
+        break;
+      }
+    }
+    persist();
+    setDot();
+  }
+
+  async function sync() {
+    if (!auth || syncing) return;
+    syncing = true; setDot();
+    try {
+      await flush();
+      const r = await api({ action: 'sync', pass: auth.pass, name: auth.name });
+      if (r.ok) {
+        const next = {};
+        r.notes.forEach((o) => { next[o.id] = o; });
+        Object.keys(pending).forEach((id) => { next[id] = pending[id]; });
+        notes = next;
+        settings = r.settings || settings;
+        lastSyncOk = true;
+        persist();
+        render();
+      } else if (r.error === 'bad_pass') logoutForBadPass();
+    } catch (e) {
+      lastSyncOk = false;
+    } finally {
+      syncing = false;
+      setDot();
+    }
+  }
+
+  function logoutForBadPass() {
+    auth = null;
+    localStorage.removeItem('fusen.auth');
+    toast('合言葉が変わりました。入り直してください。');
+    openLogin();
+  }
+
+  // 付箋を変えたら、すぐ画面に出してから裏で保存する
+  function put(note) {
+    note.updatedAt = new Date().toISOString();
+    notes[note.id] = note;
+    pending[note.id] = note;
+    persist();
+    render();
+    flush().then(() => render());
+  }
+
+  // ---------- 付箋の作成 ----------
+  function create(text) {
+    text = String(text || '').trim();
+    if (!text) return;
+    const n = {
+      id: uid(), text, cat: '', urgent: false, dueDate: '', dueTime: '',
+      scope: view === 'shared' ? 'shared' : 'me', owner: auth.name,
+      createdAt: new Date().toISOString(), createdBy: auth.name,
+      done: false, doneAt: '', doneBy: '', removed: false, removedAt: '', removedBy: ''
+    };
+    put(n);
+    showQuick(n.id);
+  }
+
+  // ---------- 表示 ----------
+  function catColor(name) {
+    const c = settings.cats.find((x) => x.name === name);
+    return c ? c.color : 'gray';
+  }
+
+  function dueInfo(n) {
+    if (!n.dueDate && !n.dueTime) return null;
+    const date = n.dueDate || today();
+    const t = today();
+    let label = date === t ? '今日' : md(date);
+    if (n.dueTime) label += ' ' + n.dueTime;
+    else if (date === t) label = '今日中';
+    let over = false;
+    if (!n.done) {
+      if (date < t) over = true;
+      else if (date === t && n.dueTime) {
+        const now = new Date();
+        over = n.dueTime < pad(now.getHours()) + ':' + pad(now.getMinutes());
+      }
+    }
+    return { label: '〜' + label, over };
+  }
+
+  function sortKey(n) {
+    const d = n.dueDate || (n.dueTime ? today() : '9999-99-99');
+    return [n.done ? 1 : 0, n.urgent ? 0 : 1, d + ' ' + (n.dueTime || '99:99')];
+  }
+  function compare(a, b) {
+    const ka = sortKey(a), kb = sortKey(b);
+    for (let i = 0; i < ka.length; i++) {
+      if (ka[i] < kb[i]) return -1;
+      if (ka[i] > kb[i]) return 1;
+    }
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  }
+
+  function visibleNotes() {
+    return Object.values(notes).filter((n) => {
+      if (n.removed) return false;
+      if (view === 'me') return n.scope !== 'shared';
+      if (view === 'shared') return n.scope === 'shared';
+      return true;
+    }).sort(compare);
+  }
+
+  function render() {
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+    $('meName').textContent = auth ? auth.name + ' さん' + (DEMO ? '（お試し）' : '') : '';
+    const list = $('list');
+    const items = visibleNotes();
+    list.replaceChildren(...items.map(noteEl));
+    $('empty').hidden = items.length > 0;
+    if (quickId) refreshQuick();
+  }
+
+  function noteEl(n) {
+    const box = el('div', 'note c-' + catColor(n.cat));
+    if (n.urgent) box.classList.add('urgent');
+    if (n.done) box.classList.add('done');
+    if (pending[n.id]) box.classList.add('pending');
+    box.title = '入れた時刻：' + fmtTime(n.createdAt) + (n.createdBy ? '（' + n.createdBy + '）' : '');
+
+    const ck = el('button', 'ck', n.done ? '✓' : '');
+    ck.type = 'button';
+    ck.title = n.done ? '未完了に戻す' : '完了にする';
+    ck.addEventListener('click', (e) => { e.stopPropagation(); toggleDone(n.id); });
+    box.appendChild(ck);
+
+    const body = el('div', 'body');
+    body.appendChild(el('div', 'txt', n.text));
+    const tags = el('div', 'tags');
+    if (n.urgent) tags.appendChild(el('span', 'tag urgent', '急ぎ'));
+    const due = dueInfo(n);
+    if (due) tags.appendChild(el('span', 'tag' + (due.over ? ' over' : ''), due.label));
+    if (n.cat) tags.appendChild(el('span', 'tag', n.cat));
+    if (n.scope === 'shared' && view !== 'shared') tags.appendChild(el('span', 'tag', '共有'));
+    if (n.scope === 'shared' && n.createdBy && n.createdBy !== auth.name) tags.appendChild(el('span', 'tag', n.createdBy));
+    const ago = daysAgo(n.createdAt);
+    if (!n.done && ago > 0) tags.appendChild(el('span', 'tag', ago === 1 ? '昨日から' : ago + '日前から'));
+    body.appendChild(tags);
+    box.appendChild(body);
+
+    if (n.done) {
+      const rm = el('button', 'rm', '✕');
+      rm.type = 'button';
+      rm.title = '画面から消す（履歴に残ります）';
+      rm.addEventListener('click', (e) => { e.stopPropagation(); removeNote(n.id); });
+      box.appendChild(rm);
+    }
+    box.appendChild(el('span', 'when', '入れた時刻 ' + fmtTime(n.createdAt)));
+    box.addEventListener('click', () => openEdit(n.id));
+    return box;
+  }
+
+  function toggleDone(id) {
+    const n = Object.assign({}, notes[id]);
+    n.done = !n.done;
+    n.doneAt = n.done ? new Date().toISOString() : '';
+    n.doneBy = n.done ? auth.name : '';
+    put(n);
+  }
+
+  function removeNote(id) {
+    const n = Object.assign({}, notes[id]);
+    n.removed = true;
+    n.removedAt = new Date().toISOString();
+    n.removedBy = auth.name;
+    if (quickId === id) hideQuick();
+    put(n);
+    toast('画面から消しました（履歴に残っています）');
+  }
+
+  // ---------- 作った直後の選択 ----------
+  function showQuick(id) {
+    quickId = id;
+    $('quick').hidden = false;
+    refreshQuick();
+    bumpQuick();
+  }
+  function bumpQuick() {
+    clearTimeout(quickTimer);
+    quickTimer = setTimeout(hideQuick, 20000);
+  }
+  function hideQuick() {
+    quickId = null;
+    clearTimeout(quickTimer);
+    $('quick').hidden = true;
+  }
+  function refreshQuick() {
+    const n = notes[quickId];
+    if (!n || n.removed) return hideQuick();
+    $('quickText').textContent = n.text;
+    const cats = $('quickCats');
+    cats.replaceChildren(...settings.cats.map((c) => {
+      const b = el('button', 'chip c-' + c.color + (n.cat === c.name ? ' on' : ''), c.name);
+      b.type = 'button';
+      b.addEventListener('click', () => quickSet({ cat: n.cat === c.name ? '' : c.name }));
+      return b;
+    }));
+    $('quickUrgent').classList.toggle('on', !!n.urgent);
+    $('quickToday').classList.toggle('on', n.dueDate === today() && !n.dueTime);
+    $('quickTime').value = n.dueTime || '';
+    $('quickScope').textContent = n.scope === 'shared' ? '共有' : '自分用';
+    $('quickScope').classList.toggle('on', n.scope === 'shared');
+  }
+  function quickSet(patch) {
+    if (!quickId || !notes[quickId]) return;
+    put(Object.assign({}, notes[quickId], patch));
+    bumpQuick();
+  }
+
+  // ---------- 編集 ----------
+  let edCat = '';
+  function openEdit(id) {
+    const n = notes[id];
+    if (!n) return;
+    editingId = id;
+    $('edText').value = n.text;
+    edCat = n.cat || '';
+    drawEdCats();
+    $('edUrgent').checked = !!n.urgent;
+    document.querySelectorAll('input[name=edScope]').forEach((r) => { r.checked = r.value === (n.scope === 'shared' ? 'shared' : 'me'); });
+    $('edDate').value = n.dueDate || '';
+    $('edTime').value = n.dueTime || '';
+    const info = $('edInfo');
+    info.replaceChildren();
+    const line = (s) => info.appendChild(el('div', '', s));
+    line('入れた時刻：' + fmtTime(n.createdAt) + '　' + (n.createdBy || ''));
+    if (n.done) line('完了：' + fmtTime(n.doneAt) + '　' + (n.doneBy || ''));
+    if (n.updatedBy && n.updatedAt && n.updatedAt !== n.createdAt) line('最後に変えた人：' + n.updatedBy + '（' + fmtTime(n.updatedAt) + '）');
+    $('edRemove').textContent = '画面から消す';
+    $('dlgEdit').showModal();
+  }
+  function drawEdCats() {
+    $('edCats').replaceChildren(...[{ name: '', color: 'gray', label: 'なし' }].concat(settings.cats).map((c) => {
+      const b = el('button', 'chip c-' + c.color + (edCat === c.name ? ' on' : ''), c.label || c.name);
+      b.type = 'button';
+      b.addEventListener('click', () => { edCat = c.name; drawEdCats(); });
+      return b;
+    }));
+  }
+  function saveEdit() {
+    const n = notes[editingId];
+    if (!n) return;
+    const text = $('edText').value.trim();
+    if (!text) { toast('内容が空です'); return false; }
+    const scope = (document.querySelector('input[name=edScope]:checked') || {}).value || 'me';
+    put(Object.assign({}, n, {
+      text, cat: edCat, urgent: $('edUrgent').checked, scope,
+      dueDate: $('edDate').value, dueTime: $('edTime').value
+    }));
+    return true;
+  }
+
+  // ---------- 履歴 ----------
+  function openHistory() {
+    const items = Object.values(notes).filter((n) => n.removed)
+      .sort((a, b) => (b.removedAt || '').localeCompare(a.removedAt || ''));
+    $('histNote').textContent = '消してから ' + settings.keepDays + ' 日たつと、自動でなくなります。';
+    const box = $('histList');
+    box.replaceChildren();
+    if (!items.length) box.appendChild(el('p', 'small', 'まだありません。'));
+    let day = '';
+    items.forEach((n) => {
+      const d = n.removedAt ? new Date(n.removedAt) : null;
+      const key = d ? (d.getMonth() + 1) + '月' + d.getDate() + '日' : '日付なし';
+      if (key !== day) { day = key; box.appendChild(el('div', 'hist-day', key)); }
+      const row = el('div', 'hist-item c-' + catColor(n.cat));
+      const t = el('div', 't');
+      t.appendChild(el('div', '', n.text));
+      t.appendChild(el('div', 'who', [
+        n.doneBy ? '完了 ' + n.doneBy : '',
+        n.removedBy ? '消した人 ' + n.removedBy : '',
+        n.scope === 'shared' ? '共有' : '自分用'
+      ].filter(Boolean).join('・')));
+      row.appendChild(t);
+      const back = el('button', '', '元に戻す');
+      back.type = 'button';
+      back.addEventListener('click', () => {
+        put(Object.assign({}, n, { removed: false, removedAt: '', removedBy: '' }));
+        openHistory();
+        toast('付箋を戻しました');
+      });
+      row.appendChild(back);
+      box.appendChild(row);
+    });
+    if (!$('dlgHistory').open) $('dlgHistory').showModal();
+  }
+
+  // ---------- 設定 ----------
+  let draft = null;
+  function openSettings() {
+    draft = JSON.parse(JSON.stringify(settings));
+    $('setDays').value = draft.keepDays;
+    $('setErr').textContent = '';
+    drawSetCats();
+    drawSetMembers();
+    $('dlgSettings').showModal();
+  }
+  function drawSetCats() {
+    $('setCats').replaceChildren(...draft.cats.map((c, i) => {
+      const row = el('div', 'set-row');
+      const sw = el('span', 'swatch c-' + c.color);
+      const name = el('input'); name.type = 'text'; name.value = c.name; name.maxLength = 20;
+      name.addEventListener('input', () => { c.name = name.value.trim(); });
+      const sel = el('select');
+      Object.keys(COLORS).forEach((k) => { const o = el('option', '', COLORS[k]); o.value = k; sel.appendChild(o); });
+      sel.value = c.color;
+      sel.addEventListener('change', () => { c.color = sel.value; sw.className = 'swatch c-' + c.color; });
+      const del = el('button', '', '削除'); del.type = 'button';
+      del.addEventListener('click', () => { draft.cats.splice(i, 1); drawSetCats(); });
+      row.append(sw, name, sel, del);
+      return row;
+    }));
+  }
+  function drawSetMembers() {
+    $('setMembers').replaceChildren(...draft.members.map((m, i) => {
+      const row = el('div', 'set-row');
+      row.appendChild(el('span', 'grow', m));
+      const del = el('button', '', '削除'); del.type = 'button';
+      del.addEventListener('click', () => { draft.members.splice(i, 1); drawSetMembers(); });
+      row.appendChild(del);
+      return row;
+    }));
+  }
+  async function saveSettings() {
+    const days = parseInt($('setDays').value, 10);
+    if (!(days >= 1 && days <= 3650)) { $('setErr').textContent = '日数は 1〜3650 で入れてください'; return false; }
+    draft.keepDays = days;
+    draft.cats = draft.cats.filter((c) => c.name);
+    try {
+      const r = await api({ action: 'settings', pass: auth.pass, name: auth.name, settings: draft });
+      if (!r.ok) { $('setErr').textContent = '保存できませんでした：' + r.error; return false; }
+      settings = r.settings;
+      persist();
+      render();
+      toast('設定を保存しました');
+      return true;
+    } catch (e) {
+      $('setErr').textContent = 'つながらないため保存できませんでした';
+      return false;
+    }
+  }
+
+  // ---------- 入り口 ----------
+  let loginPass = '';
+  let loginMembers = [];
+  function openLogin() {
+    $('loginStep1').hidden = false;
+    $('loginStep2').hidden = true;
+    $('loginErr').textContent = DEMO ? 'お試しモードです。合言葉は何を入れても進めます。' : '';
+    $('passIn').value = '';
+    if (!$('dlgLogin').open) $('dlgLogin').showModal();
+    setTimeout(() => $('passIn').focus(), 50);
+  }
+  async function checkPass() {
+    const pass = $('passIn').value.trim();
+    if (!pass) { $('loginErr').textContent = '合言葉を入れてください'; return; }
+    $('btnPass').disabled = true;
+    try {
+      const r = await api({ action: 'login', pass });
+      if (!r.ok) {
+        $('loginErr').textContent = r.error === 'bad_pass' ? '合言葉がちがいます' :
+          r.error === 'no_pass' ? 'まだ合言葉が設定されていません（スプレッドシートの設定シート）' : 'エラー：' + r.error;
+        return;
+      }
+      loginPass = pass;
+      loginMembers = r.settings.members || [];
+      settings = r.settings;
+      $('nameList').replaceChildren(...loginMembers.map((m) => {
+        const b = el('button', '', m); b.type = 'button';
+        b.addEventListener('click', () => finishLogin(m));
+        return b;
+      }));
+      $('loginStep1').hidden = true;
+      $('loginStep2').hidden = false;
+    } catch (e) {
+      $('loginErr').textContent = 'つながりませんでした。電波を確かめて、もう一度押してください。';
+    } finally {
+      $('btnPass').disabled = false;
+    }
+  }
+  async function finishLogin(name) {
+    name = String(name || '').trim();
+    if (!name || name.indexOf(',') >= 0) { toast('名前を入れてください'); return; }
+    if (loginMembers.indexOf(name) < 0) {
+      try {
+        const st = Object.assign({}, settings, { members: loginMembers.concat([name]) });
+        const r = await api({ action: 'settings', pass: loginPass, name, settings: st });
+        if (r.ok) settings = r.settings;
+      } catch (e) { /* 名前の追加はあとでもよい */ }
+    }
+    auth = { pass: loginPass, name };
+    save('fusen.auth', auth);
+    // 別の人の付箋を残さない
+    notes = {}; pending = {};
+    persist();
+    $('dlgLogin').close();
+    render();
+    sync();
+  }
+
+  // ---------- 音声入力 ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null;
+  let listening = false;
+  function setupMic() {
+    const btn = $('btnMic');
+    if (!SR) {
+      btn.hidden = true;
+      $('typeIn').placeholder = 'やることを打って Enter（この端末は音声入力に対応していません）';
+      return;
+    }
+    btn.addEventListener('click', () => {
+      if (listening) { rec && rec.stop(); return; }
+      rec = new SR();
+      rec.lang = 'ja-JP';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
+      let finalText = '';
+      rec.onstart = () => { listening = true; btn.classList.add('listening'); btn.textContent = '🎤 聞いています…（もう一度押すと止まる）'; };
+      rec.onresult = (e) => {
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+        }
+        $('partial').textContent = finalText + interim;
+      };
+      rec.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('マイクが使えません。ブラウザでマイクを許可してください。');
+        else if (e.error === 'no-speech') toast('声が聞き取れませんでした');
+        else if (e.error !== 'aborted') toast('音声入力のエラー：' + e.error);
+      };
+      rec.onend = () => {
+        listening = false;
+        btn.classList.remove('listening');
+        btn.textContent = '🎤 押して話す';
+        const t = (finalText || $('partial').textContent).trim();
+        $('partial').textContent = '';
+        if (t) create(t);
+      };
+      try { rec.start(); } catch (e) { toast('音声入力を始められませんでした'); }
+    });
+  }
+
+  // ---------- ボタンなど ----------
+  function wire() {
+    document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => {
+      view = b.dataset.view; save('fusen.view', view); render();
+    }));
+    $('typeForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = $('typeIn').value;
+      $('typeIn').value = '';
+      create(v);
+    });
+    $('btnCollapse').addEventListener('click', () => {
+      const c = document.body.classList.toggle('collapsed');
+      $('btnCollapse').textContent = c ? '▼' : '▲';
+      $('btnCollapse').title = c ? 'ひらく' : 'たたむ';
+      save('fusen.collapsed', c);
+    });
+    if (load('fusen.collapsed', false)) $('btnCollapse').click();
+
+    $('quickClose').addEventListener('click', hideQuick);
+    $('quickUrgent').addEventListener('click', () => quickSet({ urgent: !notes[quickId].urgent }));
+    $('quickToday').addEventListener('click', () => {
+      const n = notes[quickId];
+      const on = n.dueDate === today() && !n.dueTime;
+      quickSet({ dueDate: on ? '' : today(), dueTime: '' });
+    });
+    $('quickTime').addEventListener('change', () => quickSet({ dueTime: $('quickTime').value, dueDate: notes[quickId].dueDate || today() }));
+    $('quickScope').addEventListener('click', () => {
+      const n = notes[quickId];
+      quickSet({ scope: n.scope === 'shared' ? 'me' : 'shared' });
+    });
+
+    $('editForm').addEventListener('submit', (e) => { e.preventDefault(); if (saveEdit() !== false) $('dlgEdit').close(); });
+    $('edCancel').addEventListener('click', () => $('dlgEdit').close());
+    $('edToday').addEventListener('click', () => { $('edDate').value = today(); });
+    $('edClearDue').addEventListener('click', () => { $('edDate').value = ''; $('edTime').value = ''; });
+    $('edRemove').addEventListener('click', () => {
+      const n = notes[editingId];
+      if (!n) return;
+      if (!n.done && !confirm('まだ完了していません。画面から消しますか？（履歴には残ります）')) return;
+      $('dlgEdit').close();
+      removeNote(editingId);
+    });
+
+    $('btnHistory').addEventListener('click', openHistory);
+    $('btnSettings').addEventListener('click', openSettings);
+    document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+
+    $('setForm').addEventListener('submit', async (e) => { e.preventDefault(); if (await saveSettings()) $('dlgSettings').close(); });
+    $('setCancel').addEventListener('click', () => $('dlgSettings').close());
+    $('setAddCat').addEventListener('click', () => {
+      const used = draft.cats.map((c) => c.color);
+      const color = Object.keys(COLORS).find((k) => used.indexOf(k) < 0) || 'gray';
+      draft.cats.push({ name: '新しい分類', color });
+      drawSetCats();
+    });
+    $('setAddMember').addEventListener('click', () => {
+      const v = $('setNewMember').value.trim();
+      if (!v || v.indexOf(',') >= 0 || draft.members.indexOf(v) >= 0) return;
+      draft.members.push(v);
+      $('setNewMember').value = '';
+      drawSetMembers();
+    });
+    $('setLogout').addEventListener('click', () => {
+      if (Object.keys(pending).length && !confirm('まだ保存できていない付箋があります。それでも選び直しますか？')) return;
+      $('dlgSettings').close();
+      auth = null;
+      localStorage.removeItem('fusen.auth');
+      notes = {}; pending = {}; persist();
+      render();
+      openLogin();
+    });
+
+    $('loginForm').addEventListener('submit', (e) => { e.preventDefault(); if (!$('loginStep1').hidden) checkPass(); });
+    $('btnAddName').addEventListener('click', () => finishLogin($('newName').value));
+    $('dlgLogin').addEventListener('cancel', (e) => { if (!auth) e.preventDefault(); });
+
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+    window.addEventListener('focus', () => sync());
+    window.addEventListener('online', () => sync());
+    setInterval(() => { if (!document.hidden) sync(); }, SYNC_MS);
+    // 日付が変わったら「〇日前から」を更新する
+    setInterval(render, 60000);
+  }
+
+  // ---------- 始める ----------
+  wire();
+  setupMic();
+  setDot();
+  render();
+  if (!auth) openLogin(); else sync();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();

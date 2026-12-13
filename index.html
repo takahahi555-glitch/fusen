@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>営業所の付箋</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="logo.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="営業所の付箋">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="top">
+  <img src="logo.png" alt="" class="logo">
+  <h1>営業所の付箋</h1>
+  <span id="syncDot" class="dot" title="保存の状態"></span>
+  <button id="btnCollapse" class="icon-btn" type="button" title="たたむ">▲</button>
+</header>
+
+<div id="body">
+  <nav id="tabs">
+    <button type="button" data-view="all">全部</button>
+    <button type="button" data-view="me">自分</button>
+    <button type="button" data-view="shared">共有</button>
+  </nav>
+
+  <div id="inputArea">
+    <button id="btnMic" type="button" class="mic">🎤 押して話す</button>
+    <form id="typeForm" autocomplete="off">
+      <input id="typeIn" type="text" placeholder="ここに打って Enter でも入れられます" enterkeyhint="done">
+    </form>
+    <div id="partial" aria-live="polite"></div>
+  </div>
+
+  <section id="quick" hidden>
+    <div class="quick-head">
+      <span>いま入れた付箋：</span><b id="quickText"></b>
+      <button id="quickClose" type="button" class="icon-btn" title="閉じる">✕</button>
+    </div>
+    <div id="quickCats" class="chips"></div>
+    <div class="chips">
+      <button type="button" id="quickUrgent" class="chip">急ぎ</button>
+      <button type="button" id="quickToday" class="chip">今日中</button>
+      <label class="chip time-chip">時刻 <input type="time" id="quickTime"></label>
+      <button type="button" id="quickScope" class="chip">自分用</button>
+    </div>
+  </section>
+
+  <main id="list"></main>
+  <p id="empty" hidden>付箋はまだありません。<br>「押して話す」を押して、やることを話してください。</p>
+
+  <footer id="foot">
+    <button id="btnHistory" type="button">履歴</button>
+    <button id="btnSettings" type="button">設定</button>
+    <span id="meName"></span>
+  </footer>
+</div>
+
+<!-- 入り口（合言葉と名前） -->
+<dialog id="dlgLogin">
+  <form id="loginForm" method="dialog" autocomplete="off">
+    <img src="logo.png" alt="" class="logo big">
+    <h2>営業所の付箋</h2>
+    <div id="loginStep1">
+      <label>合言葉<input id="passIn" type="text" autocomplete="off"></label>
+      <p class="err" id="loginErr"></p>
+      <button id="btnPass" type="submit" class="primary">次へ</button>
+    </div>
+    <div id="loginStep2" hidden>
+      <p>あなたの名前を選んでください</p>
+      <div id="nameList" class="name-list"></div>
+      <label class="small">一覧にないとき<input id="newName" type="text" placeholder="名前"></label>
+      <button id="btnAddName" type="button">この名前で始める</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 付箋の編集 -->
+<dialog id="dlgEdit">
+  <form id="editForm" method="dialog" autocomplete="off">
+    <h2>付箋</h2>
+    <textarea id="edText" rows="3"></textarea>
+    <p class="label">分類</p>
+    <div id="edCats" class="chips"></div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="edUrgent"> 急ぎ</label>
+      <span class="sep"></span>
+      <label class="check"><input type="radio" name="edScope" value="me"> 自分用</label>
+      <label class="check"><input type="radio" name="edScope" value="shared"> 共有</label>
+    </div>
+    <p class="label">期限・予定</p>
+    <div class="row">
+      <input type="date" id="edDate">
+      <input type="time" id="edTime">
+      <button type="button" id="edToday">今日</button>
+      <button type="button" id="edClearDue">なし</button>
+    </div>
+    <div id="edInfo" class="info"></div>
+    <div class="actions">
+      <button type="button" id="edRemove" class="danger">画面から消す</button>
+      <span class="grow"></span>
+      <button type="button" id="edCancel">やめる</button>
+      <button type="submit" id="edSave" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 履歴 -->
+<dialog id="dlgHistory">
+  <div class="dlg-inner">
+    <h2>履歴（消した付箋）</h2>
+    <p class="small" id="histNote"></p>
+    <div id="histList"></div>
+    <div class="actions"><span class="grow"></span><button type="button" data-close>閉じる</button></div>
+  </div>
+</dialog>
+
+<!-- 設定 -->
+<dialog id="dlgSettings">
+  <form id="setForm" method="dialog" autocomplete="off">
+    <h2>設定</h2>
+    <p class="label">消した付箋を残す日数</p>
+    <div class="row"><input type="number" id="setDays" min="1" max="3650" step="1" style="width:6em"> 日</div>
+    <p class="label">分類と色</p>
+    <div id="setCats"></div>
+    <button type="button" id="setAddCat">分類を追加</button>
+    <p class="label">使う人</p>
+    <div id="setMembers"></div>
+    <div class="row"><input type="text" id="setNewMember" placeholder="名前"><button type="button" id="setAddMember">追加</button></div>
+    <p class="label">この端末</p>
+    <div class="row"><button type="button" id="setLogout">名前を選び直す</button></div>
+    <p class="err" id="setErr"></p>
+    <div class="actions">
+      <span class="grow"></span>
+      <button type="button" id="setCancel">やめる</button>
+      <button type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
