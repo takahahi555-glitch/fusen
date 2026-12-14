@@ -11,6 +11,9 @@
     keepDays: 30
   };
   const SYNC_MS = 20000;
+  // 「取り込み」ボタンを出す人（ほかの人の画面には出ない）
+  const IMPORT_USERS = ['高橋'];
+  const IMPORT_MAX = 50;
 
   // ---------- 小さな道具 ----------
   const $ = (id) => document.getElementById(id);
@@ -245,6 +248,7 @@
 
   function render() {
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+    $('btnImport').hidden = !canImport();
     $('meName').textContent = auth ? auth.name + ' さん' + (DEMO ? '（お試し）' : '') : '';
     const list = $('list');
     const items = visibleNotes();
@@ -428,6 +432,110 @@
   }
 
   // ---------- 設定 ----------
+  // ---------- 取り込み（一覧をまとめて付箋にする） ----------
+  function canImport() { return !!auth && IMPORT_USERS.indexOf(auth.name) >= 0; }
+  function importLines(text) {
+    return String(text || '').split(/\r?\n/)
+      .map((l) => l.replace(/^\s*(?:[・•●○◯□■☐☑✓✔＊*\-－ー–—]+|[0-9０-９]+[.．、)）]|[(（][0-9０-９]+[)）])\s*/, '').trim())
+      .filter((l) => l);
+  }
+  function importCount() {
+    const n = importLines($('impText').value).length;
+    $('impCount').textContent = n ? n + '枚の付箋になります' + (n > IMPORT_MAX ? '（多すぎます。' + IMPORT_MAX + '枚までにしてください）' : '') : '';
+    $('impOk').disabled = !n || n > IMPORT_MAX;
+  }
+  function openImport() {
+    if (!canImport()) return;
+    $('impText').value = '';
+    importCount();
+    $('dlgImport').showModal();
+    $('impText').focus();
+  }
+  function doImport() {
+    const lines = importLines($('impText').value);
+    if (!lines.length || lines.length > IMPORT_MAX) return false;
+    const scope = (document.querySelector('input[name=impScope]:checked') || {}).value === 'shared' ? 'shared' : 'me';
+    const dueDate = $('impToday').checked ? today() : '';
+    const base = Date.now();
+    lines.forEach((text, i) => {
+      // 並び順が一覧と同じになるよう、作った時刻を少しずつずらす
+      const at = new Date(base - i).toISOString();
+      const n = {
+        id: uid() + i, text, cat: '', urgent: false, dueDate, dueTime: '',
+        scope, owner: auth.name, createdAt: at, createdBy: auth.name, updatedAt: at,
+        done: false, doneAt: '', doneBy: '', removed: false, removedAt: '', removedBy: ''
+      };
+      notes[n.id] = n;
+      pending[n.id] = n;
+    });
+    persist();
+    render();
+    flush().then(() => render());
+    toast(lines.length + '枚の付箋を入れました');
+    return true;
+  }
+
+  // ---------- A4印刷 ----------
+  // いま表示している付箋（全部・自分・共有）を、A4縦の一覧にして印刷する。
+  const VIEW_LABEL = { all: '全部', me: '自分', shared: '共有' };
+  function printNotes() {
+    const items = visibleNotes();
+    if (!items.length) { toast('印刷する付箋がありません'); return; }
+    const now = new Date();
+    const area = $('printArea');
+    area.replaceChildren();
+
+    const head = el('div', 'p-head');
+    head.appendChild(el('div', 'p-title', '営業所の付箋（' + (VIEW_LABEL[view] || '全部') + '）'));
+    head.appendChild(el('div', 'p-meta',
+      now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日 ' +
+      pad(now.getHours()) + ':' + pad(now.getMinutes()) + ' 印刷' +
+      (auth ? '　' + auth.name : '')));
+    area.appendChild(head);
+
+    const open = items.filter((n) => !n.done);
+    const done = items.filter((n) => n.done);
+    if (open.length) area.appendChild(printTable('まだの付箋（' + open.length + '件）', open));
+    if (done.length) area.appendChild(printTable('済み（' + done.length + '件）', done));
+
+    // 印刷用の中身は印刷のときだけ見える（style.css の @media print）
+    window.print();
+  }
+  function printTable(title, list) {
+    const wrap = el('section', 'p-sec');
+    wrap.appendChild(el('h2', 'p-sub', title));
+    const table = el('table', 'p-table');
+    const thead = el('thead');
+    const hr = el('tr');
+    ['', '内容', '期限・予定', '分類', '区分', '入れた人'].forEach((h) => hr.appendChild(el('th', '', h)));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    const tb = el('tbody');
+    list.forEach((n) => {
+      const tr = el('tr', n.done ? 'p-done' : '');
+      tr.appendChild(el('td', 'p-ck', n.done ? '☑' : '☐'));
+      const txt = el('td', 'p-txt');
+      if (n.urgent) txt.appendChild(el('span', 'p-urgent', '急ぎ'));
+      txt.appendChild(el('span', 'p-text', n.text || ''));
+      tr.appendChild(txt);
+      const due = dueInfo(n);
+      // 紙はあとで見るので「今日」ではなく日付で書く
+      let dueText = '';
+      if (due) dueText = md(n.dueDate || today()) + (n.dueTime ? ' ' + n.dueTime : '') + (due.over ? '\n期限切れ' : '');
+      tr.appendChild(el('td', 'p-due' + (due && due.over ? ' p-over' : ''), dueText));
+      tr.appendChild(el('td', 'p-cat c-' + catColor(n.cat), n.cat || ''));
+      tr.appendChild(el('td', 'p-scope', n.scope === 'shared' ? '共有' : '自分用'));
+      const by = [n.createdBy || n.owner || ''];
+      if (n.createdAt) { const d = new Date(n.createdAt); if (!isNaN(d)) by.push((d.getMonth() + 1) + '/' + d.getDate()); }
+      if (n.done && n.doneBy) by.push('済:' + n.doneBy);
+      tr.appendChild(el('td', 'p-by', by.filter(Boolean).join(' ')));
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    wrap.appendChild(table);
+    return wrap;
+  }
+
   let draft = null;
   function openSettings() {
     draft = JSON.parse(JSON.stringify(settings));
@@ -693,6 +801,11 @@
 
     $('btnHistory').addEventListener('click', openHistory);
     $('btnSettings').addEventListener('click', openSettings);
+    $('btnPrint').addEventListener('click', printNotes);
+    $('btnImport').addEventListener('click', openImport);
+    $('impText').addEventListener('input', importCount);
+    $('impCancel').addEventListener('click', () => $('dlgImport').close());
+    $('importForm').addEventListener('submit', (e) => { e.preventDefault(); if (doImport()) $('dlgImport').close(); });
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 
     $('setForm').addEventListener('submit', async (e) => { e.preventDefault(); if (await saveSettings()) $('dlgSettings').close(); });

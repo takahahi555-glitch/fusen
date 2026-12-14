@@ -119,3 +119,36 @@ dialog label.check { flex-direction: row; align-items: center; gap: 4px; }
 .hist-item button { font-size: 12px; padding: 2px 8px; }
 
 #toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); background: #2c2c2a; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 14px; z-index: 20; max-width: 90vw; }
+
+/* ---------- A4印刷 ---------- */
+#printArea { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 12mm 10mm; }
+  html, body { background: #fff !important; }
+  body { padding: 0 !important; min-height: 0; font-size: 11pt; }
+  body > *:not(#printArea) { display: none !important; }
+  #printArea { display: block !important; color: #000; }
+  #printArea * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .p-head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #000; padding-bottom: 3mm; margin-bottom: 4mm; }
+  .p-title { font-size: 16pt; font-weight: 700; }
+  .p-meta { font-size: 9pt; }
+  .p-sec { margin-bottom: 6mm; }
+  .p-sub { font-size: 11pt; margin: 0 0 2mm; }
+  .p-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .p-table th, .p-table td { border: 1px solid #555; padding: 1.5mm 2mm; vertical-align: top; text-align: left; word-break: break-word; }
+  .p-table th { background: #eee; font-size: 9pt; font-weight: 700; }
+  .p-table thead { display: table-header-group; }
+  .p-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .p-table th:nth-child(1) { width: 8mm; }
+  .p-table th:nth-child(3) { width: 26mm; }
+  .p-table th:nth-child(4) { width: 20mm; }
+  .p-table th:nth-child(5) { width: 15mm; }
+  .p-table th:nth-child(6) { width: 22mm; }
+  .p-ck { text-align: center !important; font-size: 13pt; line-height: 1; }
+  .p-txt { font-size: 11pt; line-height: 1.45; white-space: pre-wrap; }
+  .p-urgent { display: inline-block; border: 1.5px solid #000; font-weight: 700; font-size: 8pt; padding: 0 1.5mm; margin-right: 2mm; }
+  .p-due, .p-cat, .p-scope, .p-by { font-size: 9pt; }
+  .p-due { white-space: pre-line; }
+  .p-over { font-weight: 700; }
+  .p-done .p-text { text-decoration: line-through; color: #555; }
+}

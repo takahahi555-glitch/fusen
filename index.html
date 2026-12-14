@@ -56,9 +56,14 @@
   <footer id="foot">
     <button id="btnHistory" type="button">履歴</button>
     <button id="btnSettings" type="button">設定</button>
+    <button id="btnPrint" type="button" title="いま表示している付箋をA4で印刷">A4印刷</button>
+    <button id="btnImport" type="button" title="一覧を貼り付けて、付箋をまとめて入れる" hidden>取り込み</button>
     <span id="meName"></span>
   </footer>
 </div>
+
+<!-- 印刷用（印刷するときだけ中身を作る） -->
+<div id="printArea" aria-hidden="true"></div>
 
 <!-- 入り口（合言葉と名前） -->
 <dialog id="dlgLogin">
@@ -138,6 +143,27 @@
       <span class="grow"></span>
       <button type="button" id="setCancel">やめる</button>
       <button type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 取り込み（決まった人だけ。一覧を貼り付けて付箋をまとめて入れる） -->
+<dialog id="dlgImport">
+  <form id="importForm" method="dialog" autocomplete="off">
+    <h2>取り込み</h2>
+    <p class="small">1行が1枚の付箋になります。先頭の「・」「-」「1.」「□」などは取ります。空の行は飛ばします。</p>
+    <textarea id="impText" rows="8" placeholder="ここに一覧を貼り付け"></textarea>
+    <div class="row">
+      <label class="check"><input type="radio" name="impScope" value="me" checked> 自分用</label>
+      <label class="check"><input type="radio" name="impScope" value="shared"> 共有</label>
+      <span class="sep"></span>
+      <label class="check"><input type="checkbox" id="impToday" checked> 今日中</label>
+    </div>
+    <p class="small" id="impCount"></p>
+    <div class="actions">
+      <span class="grow"></span>
+      <button type="button" id="impCancel">やめる</button>
+      <button type="submit" id="impOk" class="primary">付箋にする</button>
     </div>
   </form>
 </dialog>
