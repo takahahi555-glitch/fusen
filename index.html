@@ -57,6 +57,7 @@
     <button id="btnHistory" type="button">履歴</button>
     <button id="btnSettings" type="button">設定</button>
     <button id="btnPrint" type="button" title="いま表示している付箋をA4で印刷">A4印刷</button>
+    <label id="printDoneWrap" title="チェックすると、済みの付箋も一緒に印刷します"><input type="checkbox" id="printDone">済も印刷</label>
     <button id="btnImport" type="button" title="一覧を貼り付けて、付箋をまとめて入れる" hidden>取り込み</button>
     <span id="meName"></span>
   </footer>
@@ -108,7 +109,7 @@
     <div class="actions">
       <button type="button" id="edRemove" class="danger">画面から消す</button>
       <span class="grow"></span>
-      <button type="button" id="edCancel">やめる</button>
+      <button type="button" id="edCancel">閉じる</button>
       <button type="submit" id="edSave" class="primary">保存</button>
     </div>
   </form>
@@ -141,7 +142,7 @@
     <p class="err" id="setErr"></p>
     <div class="actions">
       <span class="grow"></span>
-      <button type="button" id="setCancel">やめる</button>
+      <button type="button" id="setCancel">閉じる</button>
       <button type="submit" class="primary">保存</button>
     </div>
   </form>
@@ -162,7 +163,7 @@
     <p class="small" id="impCount"></p>
     <div class="actions">
       <span class="grow"></span>
-      <button type="button" id="impCancel">やめる</button>
+      <button type="button" id="impCancel">閉じる</button>
       <button type="submit" id="impOk" class="primary">付箋にする</button>
     </div>
   </form>

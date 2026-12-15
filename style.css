@@ -61,7 +61,7 @@ body.collapsed #body { display: none; }
 #list { display: flex; flex-direction: column; gap: 8px; }
 .note { position: relative; display: flex; gap: 8px; align-items: flex-start; padding: 10px 10px 10px 12px; border-radius: 3px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.12); background: #f1efe8; color: #2c2c2a; }
 .note.urgent { box-shadow: inset 6px 0 0 var(--urgent), 0 1px 2px rgba(0,0,0,.12); padding-left: 16px; }
-.note .ck { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid currentColor; background: rgba(255,255,255,.7); padding: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; opacity: .75; }
+.note .ck { flex: none; width: 24px; height: 24px; border-radius: 4px; border: 2px solid currentColor; background: rgba(255,255,255,.7); padding: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; opacity: .75; }
 .note .body { flex: 1; min-width: 0; }
 .note .txt { font-size: 17px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 .note .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -69,11 +69,23 @@ body.collapsed #body { display: none; }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,.65); }
 .tag.urgent { background: var(--urgent); color: #fff; }
 .tag.over { background: #791f1f; color: #fff; }
+.tag .over-mark { display: inline-block; line-height: 0; margin-left: 4px; vertical-align: -2px; }
+.tag .over-mark svg { width: 13px; height: 11px; }
 .note .rm { flex: none; border: none; background: rgba(255,255,255,.7); width: 28px; height: 28px; border-radius: 50%; padding: 0; font-size: 15px; color: var(--danger); }
 .note .when { display: none; position: absolute; right: 6px; bottom: 4px; font-size: 11px; background: rgba(255,255,255,.9); padding: 1px 6px; border-radius: 4px; color: var(--muted); }
 .note:hover .when { display: block; }
 .note.done { opacity: .55; }
-.note.done .txt { text-decoration: line-through; }
+/* 済の線：文字の上に左から右へ引く。線は背景の1本の帯で、済にした直後だけ0.3秒で伸ばす（軽いCSSだけ） */
+.note .txt-in { background-image: linear-gradient(currentColor, currentColor); background-repeat: no-repeat; background-position: 0 58%; background-size: 0% 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.note.done .txt-in { background-size: 100% 2px; }
+.note.just-done { animation: fadeDone .3s ease-out both; animation-delay: var(--strike-delay, 0ms); }
+.note.just-done .txt-in { animation: strike .3s ease-out both; animation-delay: var(--strike-delay, 0ms); }
+@keyframes strike { from { background-size: 0% 2px; } to { background-size: 100% 2px; } }
+@keyframes fadeDone { from { opacity: 1; } to { opacity: .55; } }
+/* 動きを減らす設定の端末では、動きなしで線だけ出す */
+@media (prefers-reduced-motion: reduce) {
+  .note.just-done, .note.just-done .txt-in { animation: none; }
+}
 .note.done .ck { background: #444441; color: #fff; border-color: #444441; opacity: 1; }
 .note.pending::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #ef9f27; }
 #empty { color: var(--muted); text-align: center; padding: 24px 8px; line-height: 1.7; }
@@ -90,6 +102,8 @@ body.collapsed #body { display: none; }
 
 #foot { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
 #foot #meName { margin-left: auto; color: var(--muted); font-size: 13px; }
+#printDoneWrap { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; white-space: nowrap; cursor: pointer; }
+#printDoneWrap input { width: 18px; height: 18px; margin: 0; }
 
 /* ダイアログ */
 dialog { border: none; border-radius: 12px; padding: 0; width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
@@ -127,28 +141,62 @@ dialog label.check { flex-direction: row; align-items: center; gap: 4px; }
   html, body { background: #fff !important; }
   body { padding: 0 !important; min-height: 0; font-size: 11pt; }
   body > *:not(#printArea) { display: none !important; }
-  #printArea { display: block !important; color: #000; }
+  /* 右端の罫線が用紙の端で切れないよう、少し内側に寄せる */
+  #printArea { display: block !important; color: #000; width: 100%; box-sizing: border-box; padding: 0 1.5mm; }
   #printArea * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .p-head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #000; padding-bottom: 3mm; margin-bottom: 4mm; }
   .p-title { font-size: 16pt; font-weight: 700; }
   .p-meta { font-size: 9pt; }
   .p-sec { margin-bottom: 6mm; }
   .p-sub { font-size: 11pt; margin: 0 0 2mm; }
-  .p-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  .p-table th, .p-table td { border: 1px solid #555; padding: 1.5mm 2mm; vertical-align: top; text-align: left; word-break: break-word; }
+  /* 線を重ねる方式(collapse)だと外側の線の半分が表の外にはみ出し、右端が切れて見えることがあるので、
+     表の外枠（左・上）と各マス（右・下）で線を引き、線がすべて表の内側に収まるようにする */
+  .p-table { width: 100%; box-sizing: border-box; border-collapse: separate; border-spacing: 0; table-layout: fixed; border-left: 1px solid #555; border-top: 1px solid #555; }
+  .p-table th, .p-table td { border: 0; border-right: 1px solid #555; border-bottom: 1px solid #555; padding: 1.5mm 2mm; vertical-align: top; text-align: left; word-break: break-word; }
   .p-table th { background: #eee; font-size: 9pt; font-weight: 700; }
   .p-table thead { display: table-header-group; }
   .p-table tr { break-inside: avoid; page-break-inside: avoid; }
-  .p-table th:nth-child(1) { width: 8mm; }
-  .p-table th:nth-child(3) { width: 26mm; }
-  .p-table th:nth-child(4) { width: 20mm; }
-  .p-table th:nth-child(5) { width: 15mm; }
-  .p-table th:nth-child(6) { width: 22mm; }
+  /* 内容の列をいちばん広く取り、ほかの列は中身が入る最低限の幅にする */
+  /* 列：チェック・内容・期限・入れた人（区分と分類は内容の先頭の印で出す） */
+  .p-table th:nth-child(1) { width: 7mm; }
+  .p-table th:nth-child(3) { width: 21mm; }
+  .p-table th:nth-child(4) { width: 19mm; }
+  .p-ck, .p-due, .p-by,
+  .p-table th:not(:nth-child(2)) { padding-left: 1.2mm !important; padding-right: 1.2mm !important; }
   .p-ck { text-align: center !important; font-size: 13pt; line-height: 1; }
   .p-txt { font-size: 11pt; line-height: 1.45; white-space: pre-wrap; }
   .p-urgent { display: inline-block; border: 1.5px solid #000; font-weight: 700; font-size: 8pt; padding: 0 1.5mm; margin-right: 2mm; }
-  .p-due, .p-cat, .p-scope, .p-by { font-size: 9pt; }
-  .p-due { white-space: pre-line; }
+  .p-due, .p-by { font-size: 9pt; }
+  .p-due, .p-by { white-space: pre-line; }
+  .p-scopemark, .p-catmark { display: inline-block; vertical-align: -1px; margin-right: 1.5mm; line-height: 0; }
+  .p-scopemark svg, .p-catmark svg { display: block; }
+  .p-overmark { display: inline-block; vertical-align: -3px; margin-right: 1.5mm; line-height: 0; }
+  .p-overmark svg { display: block; }
+  .p-urgent-txt, .p-legend-bold { font-weight: 700; }
+  .p-legend-bold { margin-left: 3mm; }
+  .p-due .p-overmark { margin: 0 0 0 1mm; vertical-align: -3px; }
+  .p-two .p-due .p-overmark svg { width: 14px; height: 12px; }
+  .p-legend .p-catmark, .p-legend .p-overmark { margin-right: 0; }
+  .p-legend span + .p-overmark { margin-left: 3mm; }
+  .p-legend-over { font-weight: 700; }
+  .p-legend span + .p-catmark { margin-left: 3mm; }
+  .p-legend-sep { margin-left: 3mm; color: #666; }
+  .p-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 1.2mm; font-size: 9pt; margin: -1mm 0 3mm; }
+  .p-legend .p-scopemark { margin-right: 0; }
+  .p-legend span + .p-scopemark { margin-left: 4mm; }
+  /* 左右2列（件数が多いとき）：内容の欄が狭くなるので、ほかの欄と文字を少し小さくする */
+  .p-cols { display: table; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; break-inside: avoid; page-break-inside: avoid; }
+  .p-cols + .p-cols { break-before: page; page-break-before: always; }
+  .p-col { display: table-cell; width: 50%; vertical-align: top; }
+  .p-col:first-child { padding-right: 2mm; }
+  .p-col:last-child { padding-left: 2mm; }
+  .p-two .p-table th:nth-child(1) { width: 6mm; }
+  .p-two .p-table th:nth-child(3) { width: 16mm; }
+  .p-two .p-table th:nth-child(4) { width: 13mm; }
+  .p-two .p-txt { font-size: 10pt; line-height: 1.4; }
+  .p-two .p-due, .p-two .p-by { font-size: 8pt; }
+  .p-two .p-table th, .p-two .p-table td { padding-top: 1.2mm; padding-bottom: 1.2mm; }
+  .p-split td { border-bottom: 3px double #333; } /* 共有と自分用の境目 */
   .p-over { font-weight: 700; }
   .p-done .p-text { text-decoration: line-through; color: #555; }
 }

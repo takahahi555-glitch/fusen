@@ -7,7 +7,7 @@
   const COLORS = { blue: '青', green: '緑', amber: '黄', pink: 'ピンク', purple: '紫', teal: '青緑', coral: 'オレンジ', gray: '灰' };
   const DEFAULT_SETTINGS = {
     members: [],
-    cats: [{ name: '車両', color: 'blue' }, { name: '人', color: 'green' }, { name: '連絡', color: 'amber' }],
+    cats: [{ name: '車両', color: 'blue' }, { name: '人', color: 'green' }, { name: '伝言', color: 'amber' }, { name: '社外', color: 'purple' }],
     keepDays: 30
   };
   const SYNC_MS = 20000;
@@ -261,6 +261,12 @@
     const box = el('div', 'note c-' + catColor(n.cat));
     if (n.urgent) box.classList.add('urgent');
     if (n.done) box.classList.add('done');
+    // 動きの途中で画面が描き直されても、続きから動くようにする（最初からやり直さない）
+    const since = justDone && justDone.id === n.id && n.done ? Date.now() - justDone.at : -1;
+    if (since >= 0 && since < STRIKE_MS) {
+      box.classList.add('just-done');
+      box.style.setProperty('--strike-delay', -since + 'ms');
+    }
     if (pending[n.id]) box.classList.add('pending');
     box.title = '入れた時刻：' + fmtTime(n.createdAt) + (n.createdBy ? '（' + n.createdBy + '）' : '');
 
@@ -271,11 +277,17 @@
     box.appendChild(ck);
 
     const body = el('div', 'body');
-    body.appendChild(el('div', 'txt', n.text));
+    const txt = el('div', 'txt');
+    txt.appendChild(el('span', 'txt-in', n.text)); // 済の線はこの中の文字に引く
+    body.appendChild(txt);
     const tags = el('div', 'tags');
     if (n.urgent) tags.appendChild(el('span', 'tag urgent', '急ぎ'));
     const due = dueInfo(n);
-    if (due) tags.appendChild(el('span', 'tag' + (due.over ? ' over' : ''), due.label));
+    if (due) {
+      const dt = el('span', 'tag' + (due.over ? ' over' : ''), due.label);
+      if (due.over) dt.appendChild(overMarkScreen()); // 期限切れは日付のすぐ右に警告の印
+      tags.appendChild(dt);
+    }
     if (n.cat) tags.appendChild(el('span', 'tag', n.cat));
     if (n.scope === 'shared' && view !== 'shared') tags.appendChild(el('span', 'tag', '共有'));
     if (n.scope === 'shared' && n.createdBy && n.createdBy !== auth.name) tags.appendChild(el('span', 'tag', n.createdBy));
@@ -296,9 +308,13 @@
     return box;
   }
 
+  // 済にした直後の付箋だけ、文字に線が引かれる動き（CSSのアニメーション、0.3秒）を付ける
+  const STRIKE_MS = 300;
+  let justDone = null; // { id, at }
   function toggleDone(id) {
     const n = Object.assign({}, notes[id]);
     n.done = !n.done;
+    justDone = n.done ? { id, at: Date.now() } : null;
     n.doneAt = n.done ? new Date().toISOString() : '';
     n.doneBy = n.done ? auth.name : '';
     put(n);
@@ -478,8 +494,59 @@
   // ---------- A4印刷 ----------
   // いま表示している付箋（全部・自分・共有）を、A4縦の一覧にして印刷する。
   const VIEW_LABEL = { all: '全部', me: '自分', shared: '共有' };
+  // 分類の印（印刷用、白黒でも形で見分ける）。車両=車、人=人（塗りつぶし）、伝言=吹き出し、社外=電話。
+  // 前の名前「連絡」は吹き出し。それ以外の分類は、設定で選んだ色ごとに決まった形（下の SHAPE_SVG）
+  const ICON_SVG = {
+    car: '<svg viewBox="0 0 16 12" width="14" height="11" aria-hidden="true"><path d="M1 2h8v7H1z M9 4.5h3.5L15 7v2H9z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/><circle cx="4" cy="10" r="1.6" fill="#000"/><circle cx="12" cy="10" r="1.6" fill="#000"/></svg>',
+    person: '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><circle cx="6" cy="3.2" r="2.3" fill="#000"/><path d="M1.5 11.5c0-3 2-4.6 4.5-4.6s4.5 1.6 4.5 4.6z" fill="#000"/></svg>',
+    talk: '<svg viewBox="0 0 14 12" width="13" height="11" aria-hidden="true"><path d="M1.5 1.5h11v6.5H6L3 10.8V8H1.5z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+    phone: '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.2 1h2.3l1 2.6-1.4 1A6.5 6.5 0 0 0 7.4 7.9l1-1.4 2.6 1v2.3c0 .7-.6 1.2-1.3 1.2A8.7 8.7 0 0 1 1 2.3C1 1.6 1.5 1 2.2 1z" fill="#000"/></svg>',
+  };
+  const SHAPE_SVG = {
+    blue: '<rect x="1.5" y="1.5" width="9" height="9" fill="#000"/>',
+    green: '<path d="M6 1L11 10.5H1z" fill="#000"/>',
+    amber: '<path d="M6 .8L11.2 6 6 11.2.8 6z" fill="#000"/>',
+    pink: '<rect x="1.8" y="1.8" width="8.4" height="8.4" fill="none" stroke="#000" stroke-width="1.3"/>',
+    purple: '<path d="M6 1.6l4.3 8.4H1.7z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/>',
+    teal: '<path d="M6 1.2L10.8 6 6 10.8 1.2 6z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/>',
+    coral: '<path d="M6 .6l1.6 3.6 3.9.4-2.9 2.6.8 3.8L6 9 2.6 11l.8-3.8L.5 4.6l3.9-.4z" fill="#000"/>',
+    gray: '<circle cx="6" cy="6" r="4.2" fill="none" stroke="#000" stroke-width="1.5"/>',
+  };
+  function catIcon(name) {
+    if (/車/.test(name)) return ICON_SVG.car;
+    if (/人/.test(name)) return ICON_SVG.person;
+    if (/社外/.test(name)) return ICON_SVG.phone;
+    if (/伝言|連絡/.test(name)) return ICON_SVG.talk;
+    return '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">' + (SHAPE_SVG[catColor(name)] || SHAPE_SVG.gray) + '</svg>';
+  }
+  // 期限切れの警告の印：黒い三角に白抜きの「!」。表の中でいちばん目立つ太さ・大きさにする
+  const OVER_SVG = '<svg viewBox="0 0 16 14" width="17" height="15" aria-hidden="true"><path d="M8 .6L15.6 13.4H.4z" fill="#000" stroke="#000" stroke-width="1" stroke-linejoin="round"/><rect x="7" y="4.4" width="2" height="5" rx=".6" fill="#fff"/><circle cx="8" cy="11.3" r="1.1" fill="#fff"/></svg>';
+  function overMark() {
+    const m = el('span', 'p-overmark');
+    m.title = '期限切れ';
+    m.innerHTML = OVER_SVG;
+    return m;
+  }
+  // 画面用：同じ形の印を、濃い赤の札の上で見えるよう白い三角・赤い「!」で描く（高橋さん 12/15）
+  const OVER_SVG_SCREEN = OVER_SVG.replace(/fill="#000" stroke="#000"/, 'fill="#fff" stroke="#fff"').replace(/fill="#fff"\/>/, 'fill="#791f1f"/>').replace(/r="1.1" fill="#fff"/, 'r="1.1" fill="#791f1f"');
+  function overMarkScreen() {
+    const m = el('span', 'over-mark');
+    m.title = '期限切れ';
+    m.innerHTML = OVER_SVG_SCREEN;
+    return m;
+  }
+  function catMark(name) {
+    const m = el('span', 'p-catmark');
+    m.title = name;
+    m.innerHTML = catIcon(name); // 決まった形の小さな絵（外から読み込まない）
+    return m;
+  }
+
+
   function printNotes() {
-    const items = visibleNotes();
+    // 「済も印刷」にチェックがないときは、済みの付箋は印刷しない（最初はチェックなし）
+    const withDone = $('printDone').checked;
+    const items = visibleNotes().filter((n) => withDone || !n.done);
     if (!items.length) { toast('印刷する付箋がありません'); return; }
     const now = new Date();
     const area = $('printArea');
@@ -492,48 +559,120 @@
       pad(now.getHours()) + ':' + pad(now.getMinutes()) + ' 印刷' +
       (auth ? '　' + auth.name : '')));
     area.appendChild(head);
+    // 印の見方（期限切れの印と、設定にある分類それぞれ）
+    const legend = el('div', 'p-legend');
+    legend.append(overMark(), el('span', 'p-legend-over', '期限切れ'), el('b', 'p-legend-bold', '太字'), el('span', '', '＝急ぎ'));
+    legend.appendChild(el('span', 'p-legend-sep', '｜'));
+    settings.cats.forEach((c) => { if (c.name) legend.append(catMark(c.name), el('span', '', c.name)); });
+    area.appendChild(legend);
 
-    const open = items.filter((n) => !n.done);
-    const done = items.filter((n) => n.done);
-    if (open.length) area.appendChild(printTable('まだの付箋（' + open.length + '件）', open));
-    if (done.length) area.appendChild(printTable('済み（' + done.length + '件）', done));
+    // 紙の並び順：①区分（共有が上、自分用が下）②その中で急ぎを一番上 ③期限があるものを上に、期限切れが先頭、
+    // あとは期限が近い順 ④期限のないものはその下で、画面と同じ順（急ぎの中でも同じ並べ方）
+    const dueKey = (n) => (n.dueDate || n.dueTime) ? (n.dueDate || today()) + ' ' + (n.dueTime || '99:99') : '';
+    const printOrder = (a, b) => {
+      const sa = a.scope === 'shared' ? 0 : 1, sb = b.scope === 'shared' ? 0 : 1;
+      if (sa !== sb) return sa - sb;
+      if (!!a.urgent !== !!b.urgent) return a.urgent ? -1 : 1; // 急ぎが一番上
+      const da = dueKey(a), db = dueKey(b);
+      if (!!da !== !!db) return da ? -1 : 1;
+      const oa = !!(dueInfo(a) || {}).over, ob = !!(dueInfo(b) || {}).over;
+      if (oa !== ob) return oa ? -1 : 1; // 期限切れが一番上
+      if (da !== db) return da < db ? -1 : 1;
+      return compare(a, b);
+    };
+    const byScope = (list) => list.slice().sort(printOrder);
+    const open = byScope(items.filter((n) => !n.done));
+    const done = byScope(items.filter((n) => n.done));
+    // 件数が多くて1列ではA4縦1枚に入りきらないときは、左右2列にする（高橋さん 12/15）
+    const twoCol = estHeight(open, 1) + estHeight(done, 1) + (done.length ? 12 : 0) > PAGE_FIRST_MM;
+    area.classList.toggle('p-two', twoCol);
+    if (open.length) area.appendChild(printTable('まだの付箋（' + open.length + '件）', open, twoCol));
+    if (done.length) area.appendChild(printTable('済み（' + done.length + '件）', done, twoCol));
 
     // 印刷用の中身は印刷のときだけ見える（style.css の @media print）
     window.print();
   }
-  function printTable(title, list) {
+  // 紙の高さの見積もり（mm）。A4縦の印刷できる高さ約273mmから、見出しと印の見方の分を引いた目安
+  const PAGE_FIRST_MM = 228, PAGE_NEXT_MM = 258;
+  // 1枚の付箋の行の高さの見積もり（mm）。cols=1 は1列、2 は左右2列のとき（内容の欄が狭くなる）
+  function estRowMm(n, cols) {
+    const perLine = cols === 2 ? 14 : 32;            // 内容の欄に1行で入るおおよその文字数
+    const marks = 2 + (n.urgent ? 3 : 0) + (dueInfo(n) && dueInfo(n).over ? 1 : 0); // 先頭の印の分
+    const textLines = Math.max(1, Math.ceil(((n.text || '').length + marks) / perLine));
+    const sideLines = (dueInfo(n) && dueInfo(n).over ? 3 : 2) + (n.done && n.doneBy ? 1 : 0); // 期限・入れた人の欄
+    const lineMm = cols === 2 ? 4.0 : 5.6, sideMm = cols === 2 ? 3.6 : 4.2;
+    return Math.max(textLines * lineMm, sideLines * sideMm) + (cols === 2 ? 3.0 : 3.6);
+  }
+  function estHeight(list, cols) {
+    if (!list.length) return 0;
+    return 16 + list.reduce((t, n) => t + estRowMm(n, cols), 0); // 16 = 小見出しと表の見出し
+  }
+
+  function printTable(title, list, twoCol) {
     const wrap = el('section', 'p-sec');
     wrap.appendChild(el('h2', 'p-sub', title));
+    if (!twoCol) { wrap.appendChild(buildTable(list)); return wrap; }
+    // 左右2列：上から順に左の列を埋め、入りきらなくなったら右の列、次のページへと続ける
+    const cols = [];
+    let cur = [], used = 0, cap = PAGE_FIRST_MM - 10;
+    list.forEach((n) => {
+      const h = estRowMm(n, 2);
+      if (cur.length && used + h > cap) { cols.push(cur); cur = []; used = 0; if (cols.length % 2 === 0) cap = PAGE_NEXT_MM - 10; }
+      cur.push(n); used += h;
+    });
+    if (cur.length) cols.push(cur);
+    for (let i = 0; i < cols.length; i += 2) {
+      // 左右の入れ物は表の形（どのブラウザでも半分ずつの幅で並ぶ）
+      const pair = el('div', 'p-cols');
+      [cols[i], cols[i + 1]].forEach((c) => {
+        const cell = el('div', 'p-col');
+        if (c) cell.appendChild(buildTable(c));
+        pair.appendChild(cell);
+      });
+      wrap.appendChild(pair);
+    }
+    return wrap;
+  }
+
+  function buildTable(list) {
     const table = el('table', 'p-table');
     const thead = el('thead');
     const hr = el('tr');
-    ['', '内容', '期限・予定', '分類', '区分', '入れた人'].forEach((h) => hr.appendChild(el('th', '', h)));
+    // 列の並び（高橋さん 12/15）：チェック・内容・期限・入れた人。区分と分類は列にせず、内容の先頭に印で出す
+    ['', '内容', '期限・予定', '入れた人'].forEach((h) => hr.appendChild(el('th', '', h)));
     thead.appendChild(hr);
     table.appendChild(thead);
     const tb = el('tbody');
+    let prevTr = null, prevShared = false;
     list.forEach((n) => {
       const tr = el('tr', n.done ? 'p-done' : '');
+      // 共有と自分用の境目に二重線を引く（共有の最後の行の下）
+      const shared = n.scope === 'shared';
+      if (prevTr && prevShared && !shared) prevTr.classList.add('p-split');
+      prevTr = tr; prevShared = shared;
       tr.appendChild(el('td', 'p-ck', n.done ? '☑' : '☐'));
+      // 内容：先頭に分類の印、そのあと文（区分の印・急ぎの印は出さない。並び順と二重線は残す：高橋さん 12/15）
       const txt = el('td', 'p-txt');
-      if (n.urgent) txt.appendChild(el('span', 'p-urgent', '急ぎ'));
-      txt.appendChild(el('span', 'p-text', n.text || ''));
-      tr.appendChild(txt);
       const due = dueInfo(n);
-      // 紙はあとで見るので「今日」ではなく日付で書く
-      let dueText = '';
-      if (due) dueText = md(n.dueDate || today()) + (n.dueTime ? ' ' + n.dueTime : '') + (due.over ? '\n期限切れ' : '');
-      tr.appendChild(el('td', 'p-due' + (due && due.over ? ' p-over' : ''), dueText));
-      tr.appendChild(el('td', 'p-cat c-' + catColor(n.cat), n.cat || ''));
-      tr.appendChild(el('td', 'p-scope', n.scope === 'shared' ? '共有' : '自分用'));
+      if (n.cat) txt.appendChild(catMark(n.cat));
+      txt.appendChild(el('span', 'p-text' + (n.urgent ? ' p-urgent-txt' : ''), n.text || '')); // 急ぎは文字を太字に（高橋さん 12/15）
+      tr.appendChild(txt);
+      // 紙はあとで見るので「今日」ではなく日付で書く。期限切れは文字ではなく、日付のすぐ右に警告の印（高橋さん 12/15）
+      const dueTd = el('td', 'p-due' + (due && due.over ? ' p-over' : ''));
+      if (due) {
+        dueTd.appendChild(document.createTextNode(md(n.dueDate || today())));
+        if (due.over) dueTd.appendChild(overMark());
+        if (n.dueTime) dueTd.appendChild(document.createTextNode('\n' + n.dueTime));
+      }
+      tr.appendChild(dueTd);
       const by = [n.createdBy || n.owner || ''];
       if (n.createdAt) { const d = new Date(n.createdAt); if (!isNaN(d)) by.push((d.getMonth() + 1) + '/' + d.getDate()); }
       if (n.done && n.doneBy) by.push('済:' + n.doneBy);
-      tr.appendChild(el('td', 'p-by', by.filter(Boolean).join(' ')));
+      tr.appendChild(el('td', 'p-by', by.filter(Boolean).join('\n')));
       tb.appendChild(tr);
     });
     table.appendChild(tb);
-    wrap.appendChild(table);
-    return wrap;
+    return table;
   }
 
   let draft = null;
