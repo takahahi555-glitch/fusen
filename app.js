@@ -224,9 +224,14 @@
     return { label: '〜' + label, over };
   }
 
+  const STRIKE_MS = 300;
+  const HOLD_MS = 900; // 線を引いたあと少し見せてから、済みの場所（下）へ移す
+  let justDone = null; // { id, at }
   function sortKey(n) {
     const d = n.dueDate || (n.dueTime ? today() : '9999-99-99');
-    return [n.done ? 1 : 0, n.urgent ? 0 : 1, d + ' ' + (n.dueTime || '99:99')];
+    // 済にした直後は、線が引き終わるまで元の場所に置いておく（すぐ下へ移ると動きが見えないため）
+    const holding = justDone && justDone.id === n.id && Date.now() - justDone.at < HOLD_MS;
+    return [n.done && !holding ? 1 : 0, n.urgent ? 0 : 1, d + ' ' + (n.dueTime || '99:99')];
   }
   function compare(a, b) {
     const ka = sortKey(a), kb = sortKey(b);
@@ -309,12 +314,14 @@
   }
 
   // 済にした直後の付箋だけ、文字に線が引かれる動き（CSSのアニメーション、0.3秒）を付ける
-  const STRIKE_MS = 300;
-  let justDone = null; // { id, at }
   function toggleDone(id) {
     const n = Object.assign({}, notes[id]);
     n.done = !n.done;
     justDone = n.done ? { id, at: Date.now() } : null;
+    if (n.done) {
+      const mark = justDone;
+      setTimeout(() => { if (justDone === mark) { justDone = null; render(); } }, HOLD_MS);
+    }
     n.doneAt = n.done ? new Date().toISOString() : '';
     n.doneBy = n.done ? auth.name : '';
     put(n);
