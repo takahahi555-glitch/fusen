@@ -7,7 +7,7 @@
   const COLORS = { blue: '青', green: '緑', amber: '黄', pink: 'ピンク', purple: '紫', teal: '青緑', coral: 'オレンジ', gray: '灰' };
   const DEFAULT_SETTINGS = {
     members: [],
-    cats: [{ name: '車両', color: 'blue' }, { name: '人', color: 'green' }, { name: '伝言', color: 'amber' }, { name: '社外', color: 'purple' }],
+    cats: [{ name: '車両', color: 'blue' }, { name: '人', color: 'green' }, { name: '伝言', color: 'amber' }, { name: '社外', color: 'purple' }, { name: 'メモ', color: 'teal' }],
     keepDays: 30
   };
   const SYNC_MS = 20000;
@@ -338,25 +338,31 @@
   }
 
   // ---------- 作った直後の選択 ----------
+  // 声や文字で入れた直後の欄。付箋はもう保存済みで、ここで文字・分類などを直して「OK」で閉じる。
+  // 勝手には消えない（いつ終わったか分かりにくいので）。次の付箋を入れたらその付箋に替わる。
   function showQuick(id) {
+    if (quickId && quickId !== id) commitQuickText();
     quickId = id;
     $('quick').hidden = false;
     refreshQuick();
-    bumpQuick();
   }
-  function bumpQuick() {
-    clearTimeout(quickTimer);
-    quickTimer = setTimeout(hideQuick, 20000);
-  }
+  function bumpQuick() {}
   function hideQuick() {
     quickId = null;
     clearTimeout(quickTimer);
     $('quick').hidden = true;
   }
+  // 欄で直した文字を付箋に入れる（変わっていなければ何もしない）
+  function commitQuickText() {
+    const n = notes[quickId];
+    if (!n) return;
+    const t = $('quickText').value.trim();
+    if (t && t !== n.text) put(Object.assign({}, n, { text: t }));
+  }
   function refreshQuick() {
     const n = notes[quickId];
     if (!n || n.removed) return hideQuick();
-    $('quickText').textContent = n.text;
+    if (document.activeElement !== $('quickText')) $('quickText').value = n.text; // 直している途中は上書きしない
     const cats = $('quickCats');
     cats.replaceChildren(...settings.cats.map((c) => {
       const b = el('button', 'chip c-' + c.color + (n.cat === c.name ? ' on' : ''), c.name);
@@ -504,6 +510,8 @@
   // 分類の印（印刷用、白黒でも形で見分ける）。車両=車、人=人（塗りつぶし）、伝言=吹き出し、社外=電話。
   // 前の名前「連絡」は吹き出し。それ以外の分類は、設定で選んだ色ごとに決まった形（下の SHAPE_SVG）
   const ICON_SVG = {
+    // メモ：ノートに鉛筆（高橋さん 12/16）
+    memo: '<svg viewBox="0 0 15 12" width="15" height="12" aria-hidden="true"><rect x="1" y="1.2" width="8.2" height="10" rx=".6" fill="none" stroke="#000" stroke-width="1.2"/><path d="M2.8 4.2h4.6M2.8 6.4h4.6M2.8 8.6h3" stroke="#000" stroke-width="1"/><path d="M13.1 .9l1.3 1.3-5.6 5.6-1.9.6.6-1.9z" fill="#000" stroke="#fff" stroke-width=".6" stroke-linejoin="round"/></svg>',
     car: '<svg viewBox="0 0 16 12" width="14" height="11" aria-hidden="true"><path d="M1 2h8v7H1z M9 4.5h3.5L15 7v2H9z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/><circle cx="4" cy="10" r="1.6" fill="#000"/><circle cx="12" cy="10" r="1.6" fill="#000"/></svg>',
     person: '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><circle cx="6" cy="3.2" r="2.3" fill="#000"/><path d="M1.5 11.5c0-3 2-4.6 4.5-4.6s4.5 1.6 4.5 4.6z" fill="#000"/></svg>',
     talk: '<svg viewBox="0 0 14 12" width="13" height="11" aria-hidden="true"><path d="M1.5 1.5h11v6.5H6L3 10.8V8H1.5z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/></svg>',
@@ -524,6 +532,7 @@
     if (/人/.test(name)) return ICON_SVG.person;
     if (/社外/.test(name)) return ICON_SVG.phone;
     if (/伝言|連絡/.test(name)) return ICON_SVG.talk;
+    if (/メモ/.test(name)) return ICON_SVG.memo;
     return '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">' + (SHAPE_SVG[catColor(name)] || SHAPE_SVG.gray) + '</svg>';
   }
   // 期限切れの警告の印：黒い三角に白抜きの「!」。表の中でいちばん目立つ太さ・大きさにする
@@ -815,7 +824,7 @@
     function setBtn(on) {
       listening = on;
       btn.classList.toggle('listening', on);
-      btn.textContent = on ? '● 話し終わったら、ここを押して保存' : '🎤 押して話す';
+      btn.textContent = on ? '● 聞いています…　もう一度押すと終了' : '🎤 押して話す';
     }
     function show() {
       $('partial').textContent = session ? session.text + session.interim : '';
@@ -920,7 +929,18 @@
     });
     if (load('fusen.collapsed', false)) $('btnCollapse').click();
 
-    $('quickClose').addEventListener('click', hideQuick);
+    $('quickOk').addEventListener('click', () => { commitQuickText(); hideQuick(); toast('付箋を保存しました'); });
+    $('quickUndo').addEventListener('click', () => {
+      const n = notes[quickId];
+      if (!n) return hideQuick();
+      hideQuick();
+      put(Object.assign({}, n, { removed: true, removedAt: new Date().toISOString(), removedBy: auth.name }));
+      toast('取り消しました（履歴には残っています）');
+    });
+    $('quickText').addEventListener('change', commitQuickText);
+    $('quickText').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('quickText').blur(); }
+    });
     $('quickUrgent').addEventListener('click', () => quickSet({ urgent: !notes[quickId].urgent }));
     $('quickToday').addEventListener('click', () => {
       const n = notes[quickId];

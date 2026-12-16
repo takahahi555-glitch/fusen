@@ -37,16 +37,19 @@
   </div>
 
   <section id="quick" hidden>
-    <div class="quick-head">
-      <span>いま入れた付箋：</span><b id="quickText"></b>
-      <button id="quickClose" type="button" class="icon-btn" title="閉じる">✕</button>
-    </div>
+    <p class="quick-head">付箋に入れました。文字は直せます。分類なども選んで「OK」を押してください。</p>
+    <textarea id="quickText" rows="2" title="ここで文字を直せます（Enterで確定）"></textarea>
     <div id="quickCats" class="chips"></div>
     <div class="chips">
       <button type="button" id="quickUrgent" class="chip">急ぎ</button>
       <button type="button" id="quickToday" class="chip">今日中</button>
       <label class="chip time-chip">時刻 <input type="time" id="quickTime"></label>
       <button type="button" id="quickScope" class="chip">自分用</button>
+    </div>
+    <div class="actions">
+      <button type="button" id="quickUndo" class="danger" title="いま入れた付箋を取り消します（履歴には残ります）">取り消す</button>
+      <span class="grow"></span>
+      <button type="button" id="quickOk" class="primary">OK（これで完了）</button>
     </div>
   </section>
 

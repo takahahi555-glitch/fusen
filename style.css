@@ -49,8 +49,10 @@ body.collapsed #body { display: none; }
 
 /* 直後の選択 */
 #quick { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin-bottom: 10px; font-size: 13px; }
-.quick-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
-.quick-head b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-head { margin: 0 0 6px; color: var(--muted, #5f5e5a); font-size: 12px; }
+#quickText { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; font-weight: 700; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; margin-bottom: 4px; }
+#quick .actions { margin-top: 6px; }
+#quickOk { font-weight: 700; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .chip { padding: 4px 10px; font-size: 13px; border-radius: 14px; }
 .chip.on { outline: 2px solid #2c2c2a; outline-offset: 0; font-weight: 700; }
@@ -100,7 +102,8 @@ body.collapsed #body { display: none; }
 .c-coral  { background: #faece7 !important; color: #712b13 !important; }
 .c-gray   { background: #f1efe8 !important; color: #444441 !important; }
 
-#foot { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+#foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+#foot button { white-space: nowrap; } /* スマホで「A4印刷」などが縦に割れないように */
 #foot #meName { margin-left: auto; color: var(--muted); font-size: 13px; }
 #printDoneWrap { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; white-space: nowrap; cursor: pointer; }
 #printDoneWrap input { width: 18px; height: 18px; margin: 0; }
