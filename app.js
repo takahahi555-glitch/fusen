@@ -342,12 +342,15 @@
   // 勝手には消えない（いつ終わったか分かりにくいので）。次の付箋を入れたらその付箋に替わる。
   function showQuick(id) {
     if (quickId && quickId !== id) commitQuickText();
+    const changed = quickId !== id;
     quickId = id;
     $('quick').hidden = false;
+    if (changed && notes[id]) $('quickText').value = notes[id].text; // 新しい付箋の文字に入れ替える
     refreshQuick();
   }
   function bumpQuick() {}
   function hideQuick() {
+    if (document.activeElement === $('quickText')) $('quickText').blur();
     quickId = null;
     clearTimeout(quickTimer);
     $('quick').hidden = true;
@@ -898,6 +901,8 @@
         if (!rec) endSession(true);
         return;
       }
+      // 前の付箋の欄が開いたままなら、直した文字を保存して閉じてから次を聞く（前の付箋はそのまま残る）
+      if (quickId) { commitQuickText(); hideQuick(); }
       session = { text: '', interim: '', stopping: false, startedAt: Date.now() };
       setBtn(true);
       show();
