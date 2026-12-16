@@ -965,13 +965,13 @@
     if (load('fusen.collapsed', false)) setCollapsed(true, false);
 
     // パソコンに「アプリとして入れた」窓で初めて開いたときだけ、小さい窓にする
-    // （幅は画面の5分の1くらい、高さは画面の6割くらい）。置き場所は窓の上のバーをつかんで好きな所へ動かす。
+    // （幅は画面の5分の1くらい、高さは画面の上から下まで）。置き場所は窓の上のバーをつかんで好きな所へ動かす。
     // あとで自分で大きさを変えたら、それがそのまま使われる（2回目からは何もしない）。
     try {
       if (!load('fusen.winInit2', false) && appWindow()) {
         save('fusen.winInit2', true);
         const w = Math.max(300, Math.round(screen.availWidth / 5));
-        const h = Math.max(420, Math.round(screen.availHeight * 0.6));
+        const h = screen.availHeight;
         if (!document.body.classList.contains('collapsed')) {
           window.resizeTo(Math.min(window.outerWidth, w), Math.min(window.outerHeight, h));
         }
@@ -1062,8 +1062,15 @@
   // ---------- PCで窓の左側が画面の外に出ているとき、見えている部分に寄せる ----------
   // （Edgeの窓は一定より細くできないため、窓を左にはみ出させて細く見せる）
   let lastOff = -1;
+  // パソコンの細い窓：見えている幅（窓の幅から画面の左外にはみ出した分を引いた幅）が狭いときは詰めた表示にする
+  const finePointer = window.matchMedia('(any-pointer: fine)');
   function fitVisible() {
     const off = Math.max(0, Math.round(-window.screenX));
+    // 見えている幅が狭いほど、付箋の文字を小さくする（10〜13px）
+    const vis = document.documentElement.clientWidth - off;
+    const compact = finePointer.matches && vis <= 440;
+    document.body.classList.toggle('compact', compact);
+    document.body.style.setProperty('--nf', compact ? Math.max(10, Math.min(13, vis / 20)).toFixed(1) + 'px' : '');
     if (off === lastOff) return;
     lastOff = off;
     document.body.style.paddingLeft = off ? off + 'px' : '';
