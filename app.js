@@ -934,6 +934,18 @@
     });
     if (load('fusen.collapsed', false)) $('btnCollapse').click();
 
+    // パソコンに「アプリとして入れた」窓で初めて開いたときだけ、幅を画面の5分の1くらいにする。
+    // あとで自分で窓の幅を変えたら、それがそのまま使われる（2回目からは何もしない）。
+    try {
+      if (!load('fusen.narrowed', false)
+          && window.matchMedia('(display-mode: standalone)').matches
+          && window.matchMedia('(pointer: fine)').matches) {
+        save('fusen.narrowed', true);
+        const w = Math.max(300, Math.round(screen.availWidth / 5));
+        if (window.outerWidth > w + 20) window.resizeTo(w, window.outerHeight);
+      }
+    } catch (e) { /* 幅を変えられないときはそのまま */ }
+
     $('quickOk').addEventListener('click', () => { commitQuickText(); hideQuick(); toast('付箋を保存しました'); });
     $('quickUndo').addEventListener('click', () => {
       const n = notes[quickId];

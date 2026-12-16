@@ -203,3 +203,38 @@ dialog label.check { flex-direction: row; align-items: center; gap: 4px; }
   .p-over { font-weight: 700; }
   .p-done .p-text { text-decoration: line-through; color: #555; }
 }
+
+/* ---------- パソコンで細い窓（画面の5分の1くらい）にしたとき ----------
+   小さい付箋が上から順に並ぶように、文字と余白を小さくして一度にたくさん見えるようにする。
+   スマホ（指で触る画面）はこれまでどおり。 */
+@media (max-width: 440px) and (pointer: fine) {
+  body { font-size: 13px; }
+  #top { padding: 4px 6px; gap: 5px; }
+  #top h1 { font-size: 14px; }
+  .logo { width: 22px; height: 22px; }
+  .icon-btn { padding: 2px 4px; }
+  #body { padding: 5px 5px 10px; }
+  #tabs { margin-bottom: 5px; gap: 3px; }
+  #tabs button { padding: 2px 0; font-size: 12px; border-radius: 6px; }
+  #inputArea { margin-bottom: 6px; }
+  .mic { padding: 5px; font-size: 13px; border-radius: 16px; }
+  #typeIn { font-size: 12px; padding: 3px 6px; margin-top: 4px; }
+  #list { gap: 4px; }
+  .note { gap: 5px; padding: 4px 5px 4px 6px; box-shadow: 0 1px 1px rgba(0,0,0,.12); }
+  .note.urgent { padding-left: 9px; box-shadow: inset 4px 0 0 var(--urgent), 0 1px 1px rgba(0,0,0,.12); }
+  .note .ck { width: 16px; height: 16px; border-width: 1.5px; border-radius: 3px; font-size: 11px; margin-top: 1px; }
+  .note .txt { font-size: 13px; line-height: 1.35; }
+  .note .tags { gap: 3px; margin-top: 2px; }
+  .tag { font-size: 10px; padding: 0 4px; border-radius: 3px; }
+  .tag .over-mark svg { width: 11px; height: 9px; }
+  .note .rm { width: 20px; height: 20px; font-size: 12px; }
+  .note .when { font-size: 10px; }
+  #quick { padding: 6px; font-size: 12px; }
+  #quickText { font-size: 13px; }
+  .chip { padding: 2px 7px; font-size: 12px; }
+  #foot { gap: 5px; margin-top: 10px; }
+  #foot button { padding: 3px 7px; font-size: 12px; border-radius: 6px; }
+  #printDoneWrap { font-size: 12px; }
+  #printDoneWrap input { width: 14px; height: 14px; }
+  #foot #meName { font-size: 11px; }
+}
