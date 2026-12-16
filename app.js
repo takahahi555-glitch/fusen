@@ -926,25 +926,53 @@
       $('typeIn').value = '';
       create(v);
     });
-    $('btnCollapse').addEventListener('click', () => {
-      const c = document.body.classList.toggle('collapsed');
+    // ▲：パソコンに「アプリとして入れた」窓なら、窓そのものを題名の行だけの大きさまで小さくする。
+    // ▼で元の大きさに戻す。ふつうのブラウザのタブでは窓の大きさを変えられないので、中身をたたむだけ。
+    const appWindow = () => window.matchMedia('(display-mode: standalone)').matches
+      && window.matchMedia('(pointer: fine)').matches;
+    const shrinkWindow = () => {
+      if (!appWindow()) return;
+      try {
+        save('fusen.winSize', { w: window.outerWidth, h: window.outerHeight });
+        const frameH = Math.max(0, window.outerHeight - window.innerHeight);   // 窓の上のバーなどの高さ
+        const frameW = Math.max(0, window.outerWidth - window.innerWidth);
+        const bar = $('top');
+        const rg = document.createRange(); rg.selectNodeContents(bar.querySelector('h1'));
+        const need = Math.ceil(rg.getBoundingClientRect().right + 60);   // 題名の文字と▼が入るぎりぎりの幅
+        window.resizeTo(Math.min(window.outerWidth, frameW + need), frameH + bar.offsetHeight);
+      } catch (e) { /* できない時は中身をたたむだけ */ }
+    };
+    const restoreWindow = () => {
+      if (!appWindow()) return;
+      const sz = load('fusen.winSize', null);
+      if (!sz || !sz.w || !sz.h) return;
+      try { window.resizeTo(sz.w, sz.h); } catch (e) { /* そのまま */ }
+    };
+    const setCollapsed = (c, resize) => {
+      document.body.classList.toggle('collapsed', c);
       $('btnCollapse').textContent = c ? '▼' : '▲';
-      $('btnCollapse').title = c ? 'ひらく' : 'たたむ';
+      $('btnCollapse').title = c ? 'ひらく' : 'ちいさくする';
       save('fusen.collapsed', c);
+      if (resize) (c ? shrinkWindow : restoreWindow)();
+    };
+    $('btnCollapse').addEventListener('click', () => {
+      setCollapsed(!document.body.classList.contains('collapsed'), true);
     });
-    if (load('fusen.collapsed', false)) $('btnCollapse').click();
+    if (load('fusen.collapsed', false)) setCollapsed(true, false);
 
-    // パソコンに「アプリとして入れた」窓で初めて開いたときだけ、幅を画面の5分の1くらいにする。
-    // あとで自分で窓の幅を変えたら、それがそのまま使われる（2回目からは何もしない）。
+    // パソコンに「アプリとして入れた」窓で初めて開いたときだけ、小さい窓にする
+    // （幅は画面の5分の1くらい、高さは画面の6割くらい）。置き場所は窓の上のバーをつかんで好きな所へ動かす。
+    // あとで自分で大きさを変えたら、それがそのまま使われる（2回目からは何もしない）。
     try {
-      if (!load('fusen.narrowed', false)
-          && window.matchMedia('(display-mode: standalone)').matches
-          && window.matchMedia('(pointer: fine)').matches) {
-        save('fusen.narrowed', true);
+      if (!load('fusen.winInit2', false) && appWindow()) {
+        save('fusen.winInit2', true);
         const w = Math.max(300, Math.round(screen.availWidth / 5));
-        if (window.outerWidth > w + 20) window.resizeTo(w, window.outerHeight);
+        const h = Math.max(420, Math.round(screen.availHeight * 0.6));
+        if (!document.body.classList.contains('collapsed')) {
+          window.resizeTo(Math.min(window.outerWidth, w), Math.min(window.outerHeight, h));
+        }
       }
-    } catch (e) { /* 幅を変えられないときはそのまま */ }
+    } catch (e) { /* 大きさを変えられないときはそのまま */ }
 
     $('quickOk').addEventListener('click', () => { commitQuickText(); hideQuick(); toast('付箋を保存しました'); });
     $('quickUndo').addEventListener('click', () => {
