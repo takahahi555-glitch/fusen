@@ -58,6 +58,11 @@ body.collapsed #body { display: none; }
 .chip.on { outline: 2px solid #2c2c2a; outline-offset: 0; font-weight: 700; }
 .time-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: #fff; }
 .time-chip input { padding: 0 2px; border: none; font-size: 13px; }
+/* 自分用／共有の切り替え：選んでいる側を濃く塗る */
+.seg { display: inline-flex; border: 1.5px solid #2c2c2a; border-radius: 14px; overflow: hidden; }
+.seg button { padding: 4px 12px; font-size: 13px; border: none; border-radius: 0; background: #fff; color: #5f5e5a; }
+.seg button + button { border-left: 1.5px solid #2c2c2a; }
+.seg button.on { background: #2c2c2a; color: #fff; font-weight: 700; }
 
 /* 付箋 */
 #list { display: flex; flex-direction: column; gap: 8px; }
@@ -232,6 +237,7 @@ dialog label.check { flex-direction: row; align-items: center; gap: 4px; }
   #quick { padding: 6px; font-size: 12px; }
   #quickText { font-size: 13px; }
   .chip { padding: 2px 7px; font-size: 12px; }
+  .seg button { padding: 2px 8px; font-size: 12px; }
   #foot { gap: 5px; margin-top: 10px; }
   #foot button { padding: 3px 7px; font-size: 12px; border-radius: 6px; }
   #printDoneWrap { font-size: 12px; }

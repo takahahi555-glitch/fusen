@@ -7,7 +7,7 @@
   const COLORS = { blue: '青', green: '緑', amber: '黄', pink: 'ピンク', purple: '紫', teal: '青緑', coral: 'オレンジ', gray: '灰' };
   const DEFAULT_SETTINGS = {
     members: [],
-    cats: [{ name: '車両', color: 'blue' }, { name: '人', color: 'green' }, { name: '伝言', color: 'amber' }, { name: '社外', color: 'purple' }, { name: 'メモ', color: 'teal' }],
+    cats: [{ name: '車両', color: 'blue' }, { name: '伝言', color: 'amber' }, { name: '社外', color: 'purple' }, { name: 'メモ', color: 'teal' }],
     keepDays: 30
   };
   const SYNC_MS = 20000;
@@ -304,7 +304,7 @@
     if (n.done) {
       const rm = el('button', 'rm', '✕');
       rm.type = 'button';
-      rm.title = '画面から消す（履歴に残ります）';
+      rm.title = '削除（' + settings.keepDays + '日間は履歴から戻せます）';
       rm.addEventListener('click', (e) => { e.stopPropagation(); removeNote(n.id); });
       box.appendChild(rm);
     }
@@ -334,7 +334,7 @@
     n.removedBy = auth.name;
     if (quickId === id) hideQuick();
     put(n);
-    toast('画面から消しました（履歴に残っています）');
+    toast('削除しました（' + settings.keepDays + '日間は履歴から戻せます）');
   }
 
   // ---------- 作った直後の選択 ----------
@@ -376,8 +376,12 @@
     $('quickUrgent').classList.toggle('on', !!n.urgent);
     $('quickToday').classList.toggle('on', n.dueDate === today() && !n.dueTime);
     $('quickTime').value = n.dueTime || '';
-    $('quickScope').textContent = n.scope === 'shared' ? '共有' : '自分用';
-    $('quickScope').classList.toggle('on', n.scope === 'shared');
+    // 自分用／共有の切り替え（高橋さん 12/16：どちらにしたか一目で分かるように）
+    $('quickScope').querySelectorAll('button').forEach((btn) => {
+      const on = (n.scope === 'shared' ? 'shared' : 'me') === btn.dataset.scope;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
   }
   function quickSet(patch) {
     if (!quickId || !notes[quickId]) return;
@@ -404,7 +408,7 @@
     line('入れた時刻：' + fmtTime(n.createdAt) + '　' + (n.createdBy || ''));
     if (n.done) line('完了：' + fmtTime(n.doneAt) + '　' + (n.doneBy || ''));
     if (n.updatedBy && n.updatedAt && n.updatedAt !== n.createdAt) line('最後に変えた人：' + n.updatedBy + '（' + fmtTime(n.updatedAt) + '）');
-    $('edRemove').textContent = '画面から消す';
+    $('edRemove').textContent = '削除';
     $('dlgEdit').showModal();
   }
   function drawEdCats() {
@@ -432,7 +436,7 @@
   function openHistory() {
     const items = Object.values(notes).filter((n) => n.removed)
       .sort((a, b) => (b.removedAt || '').localeCompare(a.removedAt || ''));
-    $('histNote').textContent = '消してから ' + settings.keepDays + ' 日たつと、自動でなくなります。';
+    $('histNote').textContent = '削除してから ' + settings.keepDays + ' 日間は「元に戻す」で戻せます。それを過ぎると自動でなくなります。';
     const box = $('histList');
     box.replaceChildren();
     if (!items.length) box.appendChild(el('p', 'small', 'まだありません。'));
@@ -446,7 +450,7 @@
       t.appendChild(el('div', '', n.text));
       t.appendChild(el('div', 'who', [
         n.doneBy ? '完了 ' + n.doneBy : '',
-        n.removedBy ? '消した人 ' + n.removedBy : '',
+        n.removedBy ? '削除した人 ' + n.removedBy : '',
         n.scope === 'shared' ? '共有' : '自分用'
       ].filter(Boolean).join('・')));
       row.appendChild(t);
@@ -993,9 +997,8 @@
       quickSet({ dueDate: on ? '' : today(), dueTime: '' });
     });
     $('quickTime').addEventListener('change', () => quickSet({ dueTime: $('quickTime').value, dueDate: notes[quickId].dueDate || today() }));
-    $('quickScope').addEventListener('click', () => {
-      const n = notes[quickId];
-      quickSet({ scope: n.scope === 'shared' ? 'me' : 'shared' });
+    $('quickScope').querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => quickSet({ scope: btn.dataset.scope }));
     });
 
     $('editForm').addEventListener('submit', (e) => { e.preventDefault(); if (saveEdit() !== false) $('dlgEdit').close(); });
@@ -1005,7 +1008,7 @@
     $('edRemove').addEventListener('click', () => {
       const n = notes[editingId];
       if (!n) return;
-      if (!n.done && !confirm('まだ完了していません。画面から消しますか？（履歴には残ります）')) return;
+      if (!n.done && !confirm('まだ完了していません。削除しますか？（' + settings.keepDays + '日間は履歴から戻せます）')) return;
       $('dlgEdit').close();
       removeNote(editingId);
     });

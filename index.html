@@ -44,7 +44,9 @@
       <button type="button" id="quickUrgent" class="chip">急ぎ</button>
       <button type="button" id="quickToday" class="chip">今日中</button>
       <label class="chip time-chip">時刻 <input type="time" id="quickTime"></label>
-      <button type="button" id="quickScope" class="chip">自分用</button>
+      <span id="quickScope" class="seg" role="radiogroup" aria-label="自分用か共有か">
+        <button type="button" data-scope="me" role="radio">自分用</button><button type="button" data-scope="shared" role="radio">共有</button>
+      </span>
     </div>
     <div class="actions">
       <button type="button" id="quickUndo" class="danger" title="いま入れた付箋を取り消します（履歴には残ります）">取り消す</button>
@@ -110,7 +112,7 @@
     </div>
     <div id="edInfo" class="info"></div>
     <div class="actions">
-      <button type="button" id="edRemove" class="danger">画面から消す</button>
+      <button type="button" id="edRemove" class="danger">削除</button>
       <span class="grow"></span>
       <button type="button" id="edCancel">閉じる</button>
       <button type="submit" id="edSave" class="primary">保存</button>
@@ -121,7 +123,7 @@
 <!-- 履歴 -->
 <dialog id="dlgHistory">
   <div class="dlg-inner">
-    <h2>履歴（消した付箋）</h2>
+    <h2>履歴（削除した付箋）</h2>
     <p class="small" id="histNote"></p>
     <div id="histList"></div>
     <div class="actions"><span class="grow"></span><button type="button" data-close>閉じる</button></div>
@@ -132,7 +134,7 @@
 <dialog id="dlgSettings">
   <form id="setForm" method="dialog" autocomplete="off">
     <h2>設定</h2>
-    <p class="label">消した付箋を残す日数</p>
+    <p class="label">削除した付箋を残す日数</p>
     <div class="row"><input type="number" id="setDays" min="1" max="3650" step="1" style="width:6em"> 日</div>
     <p class="label">分類と色</p>
     <div id="setCats"></div>
