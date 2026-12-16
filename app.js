@@ -942,7 +942,7 @@
         const frameW = Math.max(0, window.outerWidth - window.innerWidth);
         const bar = $('top');
         const rg = document.createRange(); rg.selectNodeContents(bar.querySelector('h1'));
-        const need = Math.ceil(rg.getBoundingClientRect().right + 60);   // 題名の文字と▼が入るぎりぎりの幅
+        const need = Math.ceil(rg.getBoundingClientRect().right + 85);   // 題名の文字と固定ボタンと▼が入るぎりぎりの幅
         window.resizeTo(Math.min(window.outerWidth, frameW + need), frameH + bar.offsetHeight);
       } catch (e) { /* できない時は中身をたたむだけ */ }
     };
@@ -963,6 +963,17 @@
       setCollapsed(!document.body.classList.contains('collapsed'), true);
     });
     if (load('fusen.collapsed', false)) setCollapsed(true, false);
+
+    // 📌：WindowsのPCだけに出すボタン。押すとPCに登録した「付箋を手前に固定」が動き、
+    // 窓を画面の左はしに上から下まで細く置いて、いつも一番手前に出す（幅は小さな窓のつまみで変えられる）。
+    // 最初に1回、PCで「付箋のボタンを使えるようにする.bat」を実行して登録しておく必要がある。
+    if (/Windows/.test(navigator.userAgent) && window.matchMedia('(any-pointer: fine)').matches) {
+      $('btnPin').hidden = false;
+      $('btnPin').addEventListener('click', () => {
+        if (document.body.classList.contains('collapsed')) setCollapsed(false, false);
+        window.location.href = 'fusen-pin:pin';
+      });
+    }
 
     // パソコンに「アプリとして入れた」窓で初めて開いたときだけ、小さい窓にする
     // （幅は画面の5分の1くらい、高さは画面の上から下まで）。置き場所は窓の上のバーをつかんで好きな所へ動かす。
