@@ -970,6 +970,8 @@
     // ・ふつうのブラウザのタブ：画面の左はしに上から下までの細い窓で付箋を開く（手前には固定しない）。
     // ・その細い窓の中：押すと広がり、もう一度押すと細く戻る。
     const standalone = window.matchMedia('(display-mode: standalone)').matches;
+    // 細い窓の印。新しい窓は必ず別に開く（同じ名前の窓があると、そこへ上書きで切り替わってしまうため）。
+    if (/[?&]slim=1/.test(location.search)) window.name = 'fusenSlim';
     const slimWin = window.name === 'fusenSlim';
     const slimW = () => Math.max(200, Math.round(screen.availWidth / 5));
     if (window.matchMedia('(any-pointer: fine)').matches && (!standalone || /Windows/.test(navigator.userAgent))) {
@@ -989,7 +991,7 @@
           } catch (e) { /* 変えられないときはそのまま */ }
           return;
         }
-        const w = window.open(location.href, 'fusenSlim',
+        const w = window.open(location.pathname + '?slim=1', '_blank',
           'popup=yes,width=' + slimW() + ',height=' + H + ',left=' + L + ',top=' + T);
         if (!w) { toast('細い窓を開けませんでした。アドレス欄の右の印から、このサイトのポップアップを許可してください'); return; }
         try { w.focus(); } catch (e) { /* そのまま */ }
