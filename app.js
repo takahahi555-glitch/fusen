@@ -964,14 +964,35 @@
     });
     if (load('fusen.collapsed', false)) setCollapsed(true, false);
 
-    // 📌：WindowsのPCだけに出すボタン。押すとPCに登録した「付箋を手前に固定」が動き、
-    // 窓を画面の左はしに上から下まで細く置いて、いつも一番手前に出す（幅は小さな窓のつまみで変えられる）。
-    // 最初に1回、PCで「付箋のボタンを使えるようにする.bat」を実行して登録しておく必要がある。
-    if (/Windows/.test(navigator.userAgent) && window.matchMedia('(any-pointer: fine)').matches) {
-      $('btnPin').hidden = false;
-      $('btnPin').addEventListener('click', () => {
+    // 📌：PCだけに出すボタン。
+    // ・アプリとして開いた窓（WindowsのPC）：PCに登録した「付箋を手前に固定」が動き、左はしに細く、いつも一番手前に置く
+    //   （最初に1回、PCで「付箋のボタンを使えるようにする.bat」を実行して登録しておく）。
+    // ・ふつうのブラウザのタブ：画面の左はしに上から下までの細い窓で付箋を開く（手前には固定しない）。
+    // ・その細い窓の中：押すと広がり、もう一度押すと細く戻る。
+    const standalone = window.matchMedia('(display-mode: standalone)').matches;
+    const slimWin = window.name === 'fusenSlim';
+    const slimW = () => Math.max(200, Math.round(screen.availWidth / 5));
+    if (window.matchMedia('(any-pointer: fine)').matches && (!standalone || /Windows/.test(navigator.userAgent))) {
+      const pin = $('btnPin');
+      pin.hidden = false;
+      if (slimWin) pin.title = '広げる／細くする';
+      else if (!standalone) pin.title = '画面の左はしに細い窓で開く';
+      pin.addEventListener('click', () => {
         if (document.body.classList.contains('collapsed')) setCollapsed(false, false);
-        window.location.href = 'fusen-pin:pin';
+        if (standalone) { window.location.href = 'fusen-pin:pin'; return; }
+        const L = screen.availLeft || 0, T = screen.availTop || 0, H = screen.availHeight;
+        if (slimWin) {
+          const wide = window.outerWidth > slimW() + 60;
+          try {
+            window.resizeTo(wide ? slimW() : Math.max(600, Math.round(screen.availWidth / 2)), H);
+            window.moveTo(L, T);
+          } catch (e) { /* 変えられないときはそのまま */ }
+          return;
+        }
+        const w = window.open(location.href, 'fusenSlim',
+          'popup=yes,width=' + slimW() + ',height=' + H + ',left=' + L + ',top=' + T);
+        if (!w) { toast('細い窓を開けませんでした。アドレス欄の右の印から、このサイトのポップアップを許可してください'); return; }
+        try { w.focus(); } catch (e) { /* そのまま */ }
       });
     }
 
