@@ -4,6 +4,7 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "launch_handler": { "client_mode": "navigate-new" },
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "icons": [
